@@ -206,6 +206,12 @@ using Render's `PORT` (image default `10000`; an unset local port is automatic).
 simulation memory use on a 512 MB instance. Large populations, long recordings,
 and stress batches can still exceed that budget; use modest demo runs.
 
+The Docker build stamps Rust recordings with Render's `RENDER_GIT_COMMIT`, using
+Render's documented [environment-to-build-argument translation](https://render.com/docs/docker#environment-variable-translation).
+Other builders can pass `--build-arg EXITZERO_BUILD_REVISION=<full-source-revision>`
+for the clean source being built. Without a valid stamp, the engine still records
+its package/model versions and marks the build revision unavailable.
+
 To try the production service locally with Docker:
 
 ```sh
@@ -373,9 +379,14 @@ plan even if the editable drawing has since changed, and labels that difference.
 Finished incomplete/timeout outcomes can be saved; cancelled live streams are not
 finished recordings. New finished API runs replace the one stored run; editor
 changes retain its independent input. Unsaved recordings trigger a warning before
-replacing the project or leaving the page. Engine identity is currently marked
-unavailable; [the proposed shared metadata](docs/run-recordings.md) is pending team
-review. Matching inputs do not prove reproduction under an unknown engine build.
+replacing the project or leaving the page. **Simulation → Details → Engine identity**
+shows the recorded Rust version, full build revision when available, model and
+contract versions, and nominal sampling stride. The project retains these values
+from the recorded result, even when reopened on a newer server. Older recordings
+remain engine-unverified; locally modified builds without a revision stamp also
+remain unverified. Recorded-run comparisons disclose unknown or different engines alongside
+existing fairness checks. Matching identities do not guarantee identical outcomes
+across platforms. See the [recording format and stamping rules](docs/run-recordings.md).
 
 Neither version includes Undo history, curve-editing groups, or global preferences
 such as units and grid settings. Building JSON import/export and named local saves remain separate

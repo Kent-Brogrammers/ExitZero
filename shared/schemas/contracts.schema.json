@@ -693,6 +693,45 @@
       "then": { "properties": { "recipient_ids": { "maxItems": 0 } } },
       "else": { "properties": { "recipient_ids": { "minItems": 1 } } }
     },
+    "RecordingMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "engine_package_version",
+        "engine_revision",
+        "model_version",
+        "contract_version",
+        "frame_stride_steps"
+      ],
+      "properties": {
+        "version": { "const": 1 },
+        "engine_package_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]*$"
+        },
+        "engine_revision": {
+          "type": ["string", "null"],
+          "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+        },
+        "model_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]*$"
+        },
+        "contract_version": {
+          "const": 1
+        },
+        "frame_stride_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      }
+    },
     "SimulationResult": {
       "type": "object",
       "additionalProperties": false,
@@ -710,6 +749,7 @@
         "time_step_seconds"
       ],
       "properties": {
+        "recording_metadata": { "$ref": "#/$defs/RecordingMetadata" },
         "termination_reason": {
           "enum": [
             "completed",

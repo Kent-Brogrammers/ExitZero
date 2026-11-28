@@ -509,6 +509,7 @@ pub(super) fn run(
     }
     let remaining = total - escaped;
     let result = SimulationResult {
+        recording_metadata: Some(crate::models::RecordingMetadata::current(frame_stride)),
         agent_modifiers: None,
 
         congestion_samples: heatmap.total(),

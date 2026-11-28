@@ -10,6 +10,7 @@ import type {
 } from "../types/simulation";
 import { SimulationView } from "../simulation/SimulationView";
 import { savedRunMatches, type SavedRun } from "../simulation/savedRun";
+import { recordingIdentitySummary } from "../simulation/recordingIdentity";
 import { BuildingEditor, type BuildingEditorHandle } from "./BuildingEditor";
 import "./BuildingWorkspace.css";
 
@@ -149,7 +150,10 @@ export function BuildingWorkspace({
               {savedRunMatches(activeProjectRun, building)
                 ? "matches the editor layout"
                 : "uses its original layout — the editor has changed"}
-              {" · Engine identity unavailable"}
+              {" · "}
+              {recordingIdentitySummary(
+                activeProjectRun.result.recording_metadata,
+              )}
             </span>
           </div>
         )}

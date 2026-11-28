@@ -1,11 +1,11 @@
-# Saved simulation runs — proposal for #104
+# Saved simulation runs — #104
 
-Status: **frontend recording persistence implemented; shared engine metadata is
-still a draft for Connor and Layth to review**. Project files can carry an exact
-request/result pair using the existing contracts. Recordings remain explicitly
-engine-unverified until the shared addition below is approved and implemented.
-This is the first increment of #104, building on #106. No navigation, movement,
-hazard, or analytics calculations change.
+Status: **recording persistence and optional engine metadata implemented**.
+Project files carry an exact request/result pair and preserve the computing
+core's identity when available. Older recordings remain explicitly unverified;
+their identity is never inferred from the currently running server. This is the
+first increment of #104, building on #106. No navigation, movement, hazard, or
+analytics calculations change.
 
 ## First increment
 
@@ -19,10 +19,10 @@ without recomputing them. The editable drawing can differ from the run's input;
 playback always uses the run's own input. A new computation produces a new run.
 Existing comparison fairness checks remain in place.
 
-## Proposed optional shared result field
+## Optional shared result field
 
-Add `recording_metadata?` to SimulationResult in Rust, TypeScript, and the shared
-schema. Populate it in both the ordinary and pursuit result constructors, so the
+`SimulationResult.recording_metadata?` is shared by Rust, TypeScript, and the JSON
+schema. Both ordinary and pursuit result constructors populate it, so the
 live completion event, direct API, cached jobs, and recorded scenarios preserve
 the identity of the engine that actually computed their result.
 
@@ -39,7 +39,7 @@ the identity of the engine that actually computed their result.
 }
 ```
 
-These values illustrate the proposed shape; they are not metadata for an existing
+These values illustrate the shape; they are not metadata for an existing
 recording. `engine_package_version` comes from the Rust core package, never the
 frontend. `engine_revision` is a full source revision supplied at build time by
 `EXITZERO_BUILD_REVISION`; it is null when unavailable. A revision is not inferred
@@ -47,8 +47,18 @@ from the current browser checkout, a health request, or a restarted job server.
 The build process must only stamp a revision that describes the sources being
 built. Unknown/custom working-tree builds remain unverified.
 
-The team must agree the initial model and contract version identifiers and when
-to increment them. `frame_stride_steps` records the actual configured stride at
+The initial model identifier is `continuous-2d-v1`, and the initial result-contract
+identifier is `1`. Increment the model identifier when movement, initialization,
+navigation, hazard, or other simulation rules change. Increment the contract
+identifier when the result contract's interpretation changes. The metadata's own
+`version` controls its envelope shape; unsupported shapes are rejected rather
+than silently stripped. A different source revision still distinguishes builds
+within a model version. These identifiers apply to metadata-capable builds only;
+they are never backfilled into legacy results.
+This client supports result-contract version 1; an unknown contract is rejected
+before import because its frame or unit interpretation cannot be assumed.
+
+`frame_stride_steps` records the actual configured stride at
 the result constructor; extra outcome/final frames can occur between samples.
 Playback continues to use each recorded step and `time_step_seconds`, not a fixed
 sample-duration assumption.
@@ -61,7 +71,23 @@ integrity/matching aid, not authentication of an edited external file.
 
 Existing clients validate additional result fields strictly, so the frontend,
 schema, and backend changes need a coordinated release. Old recordings remain
-readable by the updated client.
+readable by the updated client. Comparison context discloses unknown builds or
+changed engine/package/model/contract identities alongside the existing starting-
+position and configuration checks, without changing any outcome metrics.
+
+### Build revision stamping
+
+CI supplies `EXITZERO_BUILD_REVISION` from the checked-out GitHub SHA. The Docker
+build accepts that same argument, falling back to Render's `RENDER_GIT_COMMIT`
+build argument. Only a full lowercase hexadecimal Git revision (40 or 64 digits)
+is accepted; missing, short, or invalid values remain null. Neither setting
+changes the runtime physics.
+
+Local development works without this variable and records package/model/contract
+versions with an explicitly unverified build revision. Only set the variable at
+compile time when it accurately describes the clean source being built. Omit it
+for modified/uncommitted sources. Changing a runtime environment variable does
+not relabel an already compiled engine or any cached/saved result.
 
 ## Input identity and snapshot
 
@@ -123,8 +149,9 @@ recording. No account, database, archive dependency, or new API endpoint is need
 
 ## Verification
 
-The frontend increment covers the input/file/restore checks below. The Rust
-metadata and its live/cached-job verification remain pending team approval.
+Focused tests cover input/file restoration, metadata validation and presentation,
+actual nominal stride in both engine modes, and identity retention through direct
+API responses, live completion, and cached jobs.
 
 - Same-size inputs differing in geometry, seed, opening schedule, awareness, or
   modifiers do not match; name and JSON-key-order changes do match.

@@ -1584,6 +1584,7 @@ fn run(
     analytics.window_decisions = Some(windows.take_decisions());
     control::checkpoint()?;
     Ok(SimulationResult {
+        recording_metadata: Some(crate::models::RecordingMetadata::current(frame_stride)),
         agent_modifiers: Some(modifiers::recording(scenario, &agents)),
         congestion_samples: heatmap.total(),
         metrics: SimulationMetrics {
