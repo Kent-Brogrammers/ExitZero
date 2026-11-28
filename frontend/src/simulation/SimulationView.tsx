@@ -49,6 +49,7 @@ import { agentTrail, drawAgentInspection, pickAgent } from "./agentInspection";
 import "./SimulationView.css";
 
 interface SimulationViewProps {
+  recordingLabel?: string;
   building: BuildingScenario;
   result: SimulationResult | null;
   live?: LiveSimulation | null;
@@ -71,6 +72,7 @@ interface PlaybackProps extends SimulationViewProps {
 }
 
 function Playback({
+  recordingLabel,
   building,
   replayTarget,
   result,
@@ -690,6 +692,7 @@ function Playback({
       </div>
       {analyticsOpen && (
         <SimulationSummary
+          recordingLabel={recordingLabel}
           result={recording}
           synthetic={synthetic}
           playheadTime={frame ? time : null}
@@ -702,6 +705,7 @@ function Playback({
 }
 
 export function SimulationView({
+  recordingLabel,
   building,
   result,
   replayTarget,
@@ -771,7 +775,7 @@ export function SimulationView({
                 : preview
                   ? "SYNTHETIC PREVIEW"
                   : result
-                    ? "API recording"
+                    ? (recordingLabel ?? "API recording")
                     : "Awaiting simulation"}
           </span>
           <label className="playback-preview-toggle">
@@ -908,6 +912,7 @@ export function SimulationView({
         />
       ) : (
         <Playback
+          recordingLabel={recordingLabel}
           synthetic={preview}
           displayOptions={displayOptions}
           replayTarget={replayTarget}

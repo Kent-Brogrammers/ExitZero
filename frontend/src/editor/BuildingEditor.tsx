@@ -111,6 +111,7 @@ import {
 } from "./tracing";
 import { useTracingReference } from "./useTracingReference";
 import { useProjectFiles } from "./useProjectFiles";
+import type { SavedRun } from "../simulation/savedRun";
 import type { OpenedProject } from "./projectFile";
 import "./BuildingEditor.css";
 
@@ -143,7 +144,9 @@ export interface BuildingEditorHandle {
 interface BuildingEditorProps {
   building: BuildingScenario;
   onChange: (building: BuildingScenario) => void;
-  onOpenProject?: (building: BuildingScenario) => void;
+  onOpenProject?: (building: BuildingScenario, run: SavedRun | null) => void;
+  projectRun?: SavedRun | null;
+  onProjectSaved?: (run: SavedRun | null) => void;
   disabled?: boolean;
   savedLayoutJson?: string;
   onSaved?: (building: BuildingScenario, reason?: "export" | "replace") => void;
@@ -196,6 +199,8 @@ export function BuildingEditor({
   building,
   onChange,
   onOpenProject,
+  projectRun,
+  onProjectSaved,
   disabled = false,
   savedLayoutJson,
   onSaved,
@@ -267,9 +272,11 @@ export function BuildingEditor({
   const [notice, setNotice] = useState("");
   const [history, setHistory] = useState<EditorSnapshot[]>([]);
   const [redo, setRedo] = useState<EditorSnapshot[]>([]);
+  const [includeRun, setIncludeRun] = useState(true);
   const projectFiles = useProjectFiles({
     building,
     reference,
+    run: includeRun ? projectRun : null,
     furniture: furnitureSymbols,
     disabled:
       disabled || loadingImage || !!gesture || panning || !!spawnPolygon.length,
@@ -277,9 +284,10 @@ export function BuildingEditor({
     loadImage: tracing.load,
     releaseImage: tracing.release,
     onOpen: openProject,
-    onSaved: () => {
+    onSaved: (run) => {
       savedLayout.current = JSON.stringify(building);
       onSaved?.(building, "export");
+      onProjectSaved?.(run);
     },
     onError: setError,
     onNotice: setNotice,
@@ -1803,8 +1811,12 @@ export function BuildingEditor({
     setPropertiesOpen(false);
     setPanMode(false);
     savedLayout.current = JSON.stringify(project.building);
-    (onOpenProject ?? onChange)(project.building);
-    onSaved?.(project.building, "replace");
+    setIncludeRun(true);
+    if (onOpenProject) onOpenProject(project.building, project.run ?? null);
+    else {
+      onChange(project.building);
+      onSaved?.(project.building, "replace");
+    }
     const bounds = nextReference
       ? tracingBounds(nextReference.asset, nextReference.config)
       : null;
@@ -2123,6 +2135,24 @@ export function BuildingEditor({
               onOpenProject={() => projectFiles.input.current?.click()}
               onSaveProject={() => void projectFiles.save()}
               projectBusy={projectFiles.busy}
+              projectRecordingControls={
+                projectRun && (
+                  <label
+                    className="drafting-toggle"
+                    title="Include the most recent finished run with its original layout. Cancelled runs are not saved."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={includeRun}
+                      disabled={projectFiles.busy}
+                      onChange={(event) =>
+                        setIncludeRun(event.currentTarget.checked)
+                      }
+                    />
+                    Include simulation recording
+                  </label>
+                )
+              }
               onImportImage={() => {
                 if (!loadingImage) tracingInput.current?.click();
               }}

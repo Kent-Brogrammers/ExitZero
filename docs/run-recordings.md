@@ -1,9 +1,11 @@
 # Saved simulation runs — proposal for #104
 
-Status: **draft for Connor, Layth, and Chris to review**. The shared additions and
-project version below are not implemented or approved merely by this document.
-This is the first increment of #104, building on the version 1 project files in
-#106. No navigation, movement, hazard, or analytics calculations change.
+Status: **frontend recording persistence implemented; shared engine metadata is
+still a draft for Connor and Layth to review**. Project files can carry an exact
+request/result pair using the existing contracts. Recordings remain explicitly
+engine-unverified until the shared addition below is approved and implemented.
+This is the first increment of #104, building on #106. No navigation, movement,
+hazard, or analytics calculations change.
 
 ## First increment
 
@@ -85,7 +87,7 @@ matching input with unverified engine identity, changed input, unsupported run
 versions, and a layout-only project. A hash of current dimensions/population is
 insufficient. Unknown result versions must not be silently stripped.
 
-## Proposed project version 2
+## Project version 2 (frontend file format)
 
 Continue reading layout-only `.exitzero` version 1 files unchanged. A version 2
 project optionally embeds a run:
@@ -119,7 +121,10 @@ Keep the current 20 MB project limit initially. Oversized recordings produce an
 actionable error and a layout-only saving option; never silently omit a selected
 recording. No account, database, archive dependency, or new API endpoint is needed.
 
-## Focused verification after approval
+## Verification
+
+The frontend increment covers the input/file/restore checks below. The Rust
+metadata and its live/cached-job verification remain pending team approval.
 
 - Same-size inputs differing in geometry, seed, opening schedule, awareness, or
   modifiers do not match; name and JSON-key-order changes do match.
