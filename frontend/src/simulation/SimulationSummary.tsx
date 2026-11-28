@@ -2,6 +2,7 @@ import type { SimulationResult } from "../types/simulation";
 import { PursuitMetrics } from "./PursuitMetrics";
 
 interface SimulationSummaryProps {
+  recordingLabel?: string;
   result: SimulationResult | null;
   synthetic: boolean;
   playheadTime: number | null;
@@ -11,6 +12,7 @@ interface SimulationSummaryProps {
 
 /** Read-only fields from the exact recording in playback; no inferred population counts. */
 export function SimulationSummary({
+  recordingLabel,
   result,
   synthetic,
   playheadTime,
@@ -52,7 +54,7 @@ export function SimulationSummary({
         {synthetic
           ? "Synthetic playback fixture"
           : result
-            ? "API recording"
+            ? (recordingLabel ?? "API recording")
             : "Awaiting results"}
       </p>
       {result ? (

@@ -128,7 +128,7 @@ it("rejects invalid JSON, oversized files and future versions before applying an
     parseProject({ size: PROJECT_FILE_LIMIT + 1, text: async () => "" }),
   ).rejects.toThrow(/20 MB/);
   await expect(
-    parseProject(file({ ...(await encoded()), version: 2 })),
+    parseProject(file({ ...(await encoded()), version: 99 })),
   ).rejects.toThrow(/version is not supported/);
   await expect(
     parseProject(file({ ...(await encoded()), future: true })),

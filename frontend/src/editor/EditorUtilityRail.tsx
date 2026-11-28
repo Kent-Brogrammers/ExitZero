@@ -33,6 +33,7 @@ interface EditorUtilityRailProps {
   onOpenProject?: () => void;
   onSaveProject?: () => void;
   projectBusy?: boolean;
+  projectRecordingControls?: ReactNode;
   onExport: () => void;
   onExportImage?: () => void;
   canFocusSelection?: boolean;
@@ -112,6 +113,7 @@ export function EditorUtilityRail(props: EditorUtilityRailProps) {
                 >
                   Save Project
                 </button>
+                {props.projectRecordingControls}
                 <hr />
               </>
             )}

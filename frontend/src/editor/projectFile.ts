@@ -1,6 +1,7 @@
 import type { BuildingScenario } from "../types/simulation";
 import { buildingError } from "./geometry";
 import { furniturePresets, type FurnitureKind } from "./furniture";
+import { parseSavedRun, type SavedRun } from "../simulation/savedRun";
 import {
   TRACING_FILE_LIMIT,
   tracingConfigError,
@@ -19,15 +20,17 @@ interface ProjectReference {
 }
 export interface ProjectFile {
   format: "exitzero-project";
-  version: 1;
+  version: 1 | 2;
   building: BuildingScenario;
   furniture: { id: string; kind: FurnitureKind }[];
   reference?: ProjectReference;
+  run?: SavedRun;
 }
 export interface OpenedProject {
   building: BuildingScenario;
   furniture: Map<string, FurnitureKind>;
   reference?: { name: string; blob: Blob; config: TracingConfig };
+  run?: SavedRun;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -112,17 +115,19 @@ export async function serializeProject(
   building: BuildingScenario,
   reference: TracingReference | null,
   furniture: ReadonlyMap<string, FurnitureKind>,
+  run?: SavedRun | null,
 ): Promise<string> {
   const copy = structuredClone(building);
   checkBuilding(copy);
   const project: ProjectFile = {
     format: "exitzero-project",
-    version: 1,
+    version: run ? 2 : 1,
     building: copy,
     furniture: [...furniture]
       .filter(([id]) => copy.obstructions.some((o) => o.id === id))
       .map(([id, kind]) => ({ id, kind })),
   };
+  if (run) project.run = await parseSavedRun(run);
   if (reference) {
     if (!reference.asset.name.trim() || reference.asset.name.length > 200)
       throw new Error(
@@ -144,7 +149,11 @@ export async function serializeProject(
   }
   const text = JSON.stringify(project) + "\n";
   if (new Blob([text]).size > PROJECT_FILE_LIMIT)
-    throw new Error("This project exceeds the 20 MB file limit.");
+    throw new Error(
+      run
+        ? "This project with its recording exceeds 20 MB. Turn off Include simulation recording to save the layout and image without the recording."
+        : "This project exceeds the 20 MB file limit.",
+    );
   return text;
 }
 
@@ -164,11 +173,18 @@ export async function parseProject(
     throw new Error(
       "Choose an ExitZero project. Use Import JSON for a building-only JSON file.",
     );
-  if (value.version !== 1)
+  if (value.version !== 1 && value.version !== 2)
     throw new Error(
       "This project version is not supported. Your current drawing is unchanged.",
     );
-  fields(value, ["format", "version", "building", "furniture", "reference"]);
+  fields(value, [
+    "format",
+    "version",
+    "building",
+    "furniture",
+    "reference",
+    ...(value.version === 2 ? ["run"] : []),
+  ]);
   checkBuilding(value.building);
   if (
     !Array.isArray(value.furniture) ||
@@ -192,6 +208,7 @@ export async function parseProject(
     furniture.set(item.id, item.kind as FurnitureKind);
   }
   const project: OpenedProject = { building: value.building, furniture };
+  if ("run" in value) project.run = await parseSavedRun(value.run);
   if ("reference" in value) {
     const r = value.reference;
     if (!record(r))

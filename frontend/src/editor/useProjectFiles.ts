@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BuildingScenario } from "../types/simulation";
 import type { FurnitureKind } from "./furniture";
+import type { SavedRun } from "../simulation/savedRun";
 import {
   parseProject,
   serializeProject,
@@ -15,6 +16,7 @@ import {
 interface ProjectFileOptions {
   building: BuildingScenario;
   reference: TracingReference | null;
+  run?: SavedRun | null;
   furniture: ReadonlyMap<string, FurnitureKind>;
   disabled: boolean;
   referenceProblem: string | null;
@@ -24,7 +26,7 @@ interface ProjectFileOptions {
     project: OpenedProject,
     reference: TracingReference | null,
   ) => boolean;
-  onSaved: () => void;
+  onSaved: (run: SavedRun | null) => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }
@@ -56,6 +58,7 @@ export function useProjectFiles(options: ProjectFileOptions) {
       !latest.current.disabled &&
       latest.current.building === source.building &&
       latest.current.reference === source.reference &&
+      latest.current.run === source.run &&
       latest.current.furniture === source.furniture
     );
   }
@@ -91,10 +94,11 @@ export function useProjectFiles(options: ProjectFileOptions) {
         source.building,
         source.reference,
         source.furniture,
+        source.run,
       );
       if (!current(source))
         throw new Error(
-          "The layout or image changed while saving. Save Project again to include your latest changes.",
+          "The project changed while saving. Save Project again to include your latest changes.",
         );
       const url = URL.createObjectURL(
         new Blob([text], { type: "application/json" }),
@@ -116,9 +120,11 @@ export function useProjectFiles(options: ProjectFileOptions) {
         timers.current.delete(timer);
       }, 1000);
       timers.current.add(timer);
-      source.onSaved();
+      source.onSaved(source.run ?? null);
       source.onNotice(
-        "Project downloaded with its layout, emergency setup, and reference image if present.",
+        source.run
+          ? "Project and recording downloaded."
+          : "Project downloaded with its layout, emergency setup, and reference image if present.",
       );
     } catch (reason) {
       failed(reason);
@@ -146,7 +152,7 @@ export function useProjectFiles(options: ProjectFileOptions) {
       }
       if (!current(source))
         throw new Error(
-          "The layout or image changed while opening this file. Open Project again when you are ready.",
+          "The project changed while opening this file. Open Project again when you are ready.",
         );
       if (!source.onOpen(project, reference)) {
         source.onNotice("");
@@ -154,7 +160,9 @@ export function useProjectFiles(options: ProjectFileOptions) {
       }
       asset = undefined;
       source.onNotice(
-        "Project opened. Its original browser saves are unchanged.",
+        project.run
+          ? "Project opened. Open Simulation or Analytics to review the saved run."
+          : "Project opened. Its original browser saves are unchanged.",
       );
     } catch (reason) {
       failed(reason);

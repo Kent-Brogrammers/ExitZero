@@ -355,14 +355,30 @@ optional tracing image with its visibility, size, position, and opacity. Image
 sizing retains its fitted/custom distinction; a fitted image is still approximate.
 **Open Project…** validates the entire file and decodes its image before asking
 to replace the current workspace. Cancellation or an invalid file leaves the
-current project intact. Opening starts a fresh Undo history and clears previous
-simulation results and comparisons; existing browser saves remain available.
+current project intact. Opening starts a fresh Undo history, replaces the previous
+recording, and clears old comparisons; existing browser saves remain available.
 Save Project first to keep a copy of the current workspace.
 
-Version 1 is a JSON envelope limited to 20 MB, including a building of at most
-2 MB and an optional PNG/JPEG of at most 10 MB. It does not include recordings,
-Undo history, curve-editing groups, or global preferences such as units and grid
-settings. Building JSON import/export and named local saves remain separate
+Project files are limited to 20 MB, including a building of at most
+2 MB and an optional PNG/JPEG of at most 10 MB. Version 1 contains the layout
+and reference assets. Version 2 can also include one finished simulation recording
+and its exact original request. When a recording is available, **File → Include
+simulation recording** controls whether **Save Project** includes it. Leaving it
+out creates a version 1 layout-only file. An oversized recording produces an
+error with that option; it is never silently omitted.
+
+Opening a version 2 file restores its playback, Agent Chat, and recorded analytics
+without running the engine again. Playback uses the recording's original floor
+plan even if the editable drawing has since changed, and labels that difference.
+Finished incomplete/timeout outcomes can be saved; cancelled live streams are not
+finished recordings. New finished API runs replace the one stored run; editor
+changes retain its independent input. Unsaved recordings trigger a warning before
+replacing the project or leaving the page. Engine identity is currently marked
+unavailable; [the proposed shared metadata](docs/run-recordings.md) is pending team
+review. Matching inputs do not prove reproduction under an unknown engine build.
+
+Neither version includes Undo history, curve-editing groups, or global preferences
+such as units and grid settings. Building JSON import/export and named local saves remain separate
 options. Only the unchanged building contract is sent to Rust; the image and
 furniture symbols do not change simulation behavior. No account or cloud storage
 is involved.

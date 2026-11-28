@@ -391,6 +391,18 @@ function checkSimulation(
   return result;
 }
 
+/** Reuse the API's contract and consistency checks for a recording opened from disk. */
+export function validateSimulationRecording(
+  value: unknown,
+  building: BuildingScenario,
+): SimulationResult {
+  if (!validateSimulation(value))
+    throw new Error(
+      "The saved recording does not match the supported simulation contract.",
+    );
+  return checkSimulation(value, building);
+}
+
 function validWindowStates(frame: AnimationFrame): boolean {
   const ids = new Set(frame.agents.map((a) => a.id)),
     windows = new Set<string>(),
