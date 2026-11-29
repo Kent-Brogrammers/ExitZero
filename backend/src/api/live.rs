@@ -228,7 +228,9 @@ async fn simulate_live(
                 send(
                     &sender,
                     &control,
-                    SimulationStreamEvent::Complete { result },
+                    SimulationStreamEvent::Complete {
+                        result: Box::new(result),
+                    },
                 );
             }
             Err(simulation::SimulationError::Cancelled) => {}
