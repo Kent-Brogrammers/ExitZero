@@ -309,7 +309,20 @@ export interface WindowDecisionHistory {
   truncated: boolean;
 }
 
+export interface RecordingMetadata {
+  version: 1;
+  engine_package_version: string;
+  /** Full build-time source revision; null means the build could not be identified. */
+  engine_revision: string | null;
+  model_version: string;
+  contract_version: number;
+  /** Nominal stride; event/final frames can occur between these samples. */
+  frame_stride_steps: number;
+}
+
 export interface SimulationResult extends SimulationMetrics {
+  /** Missing in older recordings; never infer their identity from the current server. */
+  recording_metadata?: RecordingMetadata;
   agent_modifiers?: AgentModifierRecording;
   termination_reason?:
     | "completed"

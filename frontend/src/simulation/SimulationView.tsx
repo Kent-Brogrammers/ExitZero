@@ -35,6 +35,7 @@ import { syntheticBuilding, syntheticResult } from "./playback.fixture";
 import { SimulationSummary } from "./SimulationSummary";
 import { frameLayout } from "./frameLayout";
 import { SimulationDetails } from "./SimulationDetails";
+import { RecordingMetadataDetails } from "./RecordingMetadataDetails";
 import { AgentChat } from "./AgentChat";
 import { outcomeExplanation } from "../analytics/presentation";
 import { StudioPopover } from "../ui/StudioPopover";
@@ -555,6 +556,11 @@ function Playback({
                 building={building}
                 states={frame?.window_states}
               >
+                {!synthetic && (
+                  <RecordingMetadataDetails
+                    metadata={recording.recording_metadata}
+                  />
+                )}
                 <section
                   className="simulation-detail-section"
                   aria-label="Recording information"

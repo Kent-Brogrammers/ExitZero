@@ -16,7 +16,10 @@ COPY backend/Cargo.toml ./backend/Cargo.toml
 COPY backend/src/ ./backend/src/
 COPY crates/exitzero-core/ ./crates/exitzero-core/
 ENV CARGO_PROFILE_RELEASE_STRIP=symbols
-RUN cargo build --release --locked -p exitzero --bin exitzero
+ARG EXITZERO_BUILD_REVISION
+ARG RENDER_GIT_COMMIT
+RUN EXITZERO_BUILD_REVISION="${EXITZERO_BUILD_REVISION:-${RENDER_GIT_COMMIT}}" \
+    cargo build --release --locked -p exitzero --bin exitzero
 
 FROM debian:bookworm-slim AS runtime
 WORKDIR /app

@@ -96,6 +96,66 @@ it("retains the version 1 layout-only workflow when a recording is not selected"
   expect(JSON.parse(text).version).toBe(1);
   expect((await parseProject(file(text))).run).toBeUndefined();
 });
+
+it("preserves recorded engine identity through project export/import rather than substituting the current build", async () => {
+  const { input, result } = fixture();
+  result.recording_metadata = {
+    version: 1,
+    engine_package_version: "0.1.0",
+    engine_revision: "a".repeat(40),
+    model_version: "continuous-2d-v1",
+    contract_version: 1,
+    frame_stride_steps: 10,
+  };
+  const metadata = structuredClone(result.recording_metadata);
+  const run = await createSavedRun(input, result);
+  const text = await serializeProject(input, null, new Map(), run);
+  result.recording_metadata.engine_revision = "b".repeat(40);
+  const restored = await parseProject(file(text));
+  expect(restored.run!.result.recording_metadata).toEqual(metadata);
+  expect(restored.run!.result.frames).toEqual(result.frames);
+  expect(restored.run!.result.communication_events).toEqual(
+    result.communication_events,
+  );
+});
+
+it.each([
+  "version",
+  "contract",
+  "revision",
+  "stride",
+  "missing",
+  "unknown",
+  "null",
+])(
+  "rejects incompatible recording metadata %s before importing",
+  async (kind) => {
+    const { input, result } = fixture();
+    const run = await createSavedRun(input, result);
+    const value = JSON.parse(JSON.stringify(run));
+    const metadata = {
+      version: 1,
+      engine_package_version: "0.1.0",
+      engine_revision: null,
+      model_version: "continuous-2d-v1",
+      contract_version: 1,
+      frame_stride_steps: 10,
+    };
+    value.result.recording_metadata = metadata;
+    if (kind === "version") value.result.recording_metadata.version = 2;
+    if (kind === "contract")
+      value.result.recording_metadata.contract_version = 2;
+    if (kind === "revision")
+      value.result.recording_metadata.engine_revision = "short";
+    if (kind === "stride")
+      value.result.recording_metadata.frame_stride_steps = 0;
+    if (kind === "missing")
+      delete value.result.recording_metadata.model_version;
+    if (kind === "unknown") value.result.recording_metadata.future = true;
+    if (kind === "null") value.result.recording_metadata = null;
+    await expect(parseSavedRun(value)).rejects.toThrow(/contract/);
+  },
+);
 it("does not let a version 1 envelope smuggle an unsupported recording field", async () => {
   const { input, result } = fixture();
   const run = await createSavedRun(input, result);

@@ -1,6 +1,7 @@
 import type { BuildingScenario, SimulationResult } from "../types/simulation";
 import { withoutObjectNames } from "../editor/names";
 import { openingChanges } from "./optimization";
+import { compareRecordingEngines } from "../simulation/recordingIdentity";
 
 export interface BaselineRecording {
   building: BuildingScenario;
@@ -80,9 +81,17 @@ export function comparisonContext(
     differences.push("starting-position fairness is unverified");
   else if (!equal(oldPositions, newPositions))
     differences.push("initial occupant positions differ");
-  if (before.source === "recorded_demo")
+  const engineMatch = compareRecordingEngines(
+    before.result.recording_metadata,
+    result.recording_metadata,
+  );
+  if (engineMatch === "different")
+    differences.push("engine build or model version changed");
+  else if (engineMatch === "unverified")
     differences.push(
-      "the original is a bundled recording; engine-version equivalence is unverified",
+      before.source === "recorded_demo"
+        ? "the original is a bundled recording; engine-version equivalence is unverified"
+        : "engine-build equivalence is unverified",
     );
   const changes = openingChanges(original, current);
   for (const key of [

@@ -215,6 +215,12 @@ pub struct SimulationResult {
         deserialize_with = "super::windows::present",
         skip_serializing_if = "Option::is_none"
     )]
+    pub recording_metadata: Option<super::RecordingMetadata>,
+    #[serde(
+        default,
+        deserialize_with = "super::windows::present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub agent_modifiers: Option<super::AgentModifierRecording>,
     /// Whole-run congestion integrated at every physics tick. Legacy recordings
     /// omit this rather than substituting traffic counts.
@@ -278,6 +284,9 @@ impl SimulationResult {
 
     pub fn validate(&self) -> Result<(), String> {
         self.metrics.validate()?;
+        if let Some(metadata) = &self.recording_metadata {
+            metadata.validate()?;
+        }
         if let Some(recording) = &self.agent_modifiers {
             super::modifiers::validate_definitions(&recording.definitions)?;
             let known: std::collections::BTreeSet<_> =

@@ -6,6 +6,7 @@ mod modifiers;
 pub use modifiers::*;
 mod polygons;
 mod pursuit;
+mod recording;
 mod simulation;
 mod windows;
 
@@ -14,6 +15,7 @@ pub use awareness::*;
 pub use building::*;
 pub use live::*;
 pub use pursuit::*;
+pub use recording::*;
 pub use simulation::*;
 pub use windows::*;
 

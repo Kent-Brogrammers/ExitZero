@@ -31,7 +31,7 @@ pub enum SimulationStreamEvent {
         agent_events: Vec<AgentEvent>,
     },
     Complete {
-        result: SimulationResult,
+        result: Box<SimulationResult>,
     },
     Error {
         error: SimulationStreamError,
