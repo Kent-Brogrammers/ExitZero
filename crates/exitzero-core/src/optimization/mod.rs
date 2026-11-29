@@ -262,6 +262,9 @@ mod tests {
 
     fn synthetic_run(building: &BuildingScenario, metrics: SimulationMetrics) -> SimulationResult {
         SimulationResult {
+            recording_metadata: None,
+            agent_modifiers: None,
+
             congestion_samples: None,
             termination_reason: None,
             metrics,

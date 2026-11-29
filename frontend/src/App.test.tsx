@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import exampleJson from "./editor/presets/corporate-office.json";
 import { halloweenPreset } from "./editor/presets";
 import { withWindowEscapeDefaults } from "./editor/openings";
+import { serializeProject } from "./editor/projectFile";
+import { createSavedRun } from "./simulation/savedRun";
 import App from "./App";
 import { api } from "./services/api";
 import { storeLayout } from "./templates/layouts";
@@ -17,7 +19,8 @@ import type { BuildingScenario, SimulationResult } from "./types/simulation";
 
 const example = exampleJson as BuildingScenario;
 
-vi.mock("./services/api", () => ({
+vi.mock("./services/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./services/api")>()),
   api: {
     health: vi.fn(),
     optimize: vi.fn(),
@@ -67,8 +70,17 @@ function button(text: string): HTMLButtonElement {
   if (!found) throw new Error(`Missing button: ${text}`);
   return found;
 }
-async function click(text: string) {
+async function click(text: string, finished = false) {
   await act(async () => button(text).click());
+  if (finished)
+    await expect
+      .poll(async () => {
+        await act(async () => {});
+        return document
+          .querySelector(".run-action")
+          ?.textContent?.startsWith("Run Simulation");
+      })
+      .toBe(true);
 }
 function workspace() {
   return JSON.parse(
@@ -124,8 +136,12 @@ describe("draft recovery", () => {
       await mount();
       expect(document.body.textContent).toContain("Restore your draft?");
       expect(localStorage.getItem(DRAFT_STORAGE_KEY)).toBe(copy.raw);
-      await click("Run Simulation");
+      await click("Run Simulation", true);
       expect(workspace().result).toEqual(recording);
+      vi.stubGlobal(
+        "confirm",
+        vi.fn(() => true),
+      );
       await click("Restore Draft");
       expect(workspace().building).toEqual(edited);
       expect(workspace().result).toBeNull();
@@ -167,6 +183,248 @@ describe("draft recovery", () => {
     expect(localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
     expect(document.body.textContent).not.toContain("Restore your draft?");
     expect(api.simulateLive).not.toHaveBeenCalled();
+  });
+});
+
+describe("portable project integration", () => {
+  async function openProject(building: BuildingScenario) {
+    const text = await serializeProject(building, null, new Map());
+    const input = document.querySelector<HTMLInputElement>(
+      '[aria-label="Open ExitZero project"]',
+    )!;
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File([text], "project.exitzero")],
+    });
+    await act(async () =>
+      input.dispatchEvent(new Event("change", { bubbles: true })),
+    );
+  }
+  it("preserves imported model settings exactly, clears old results and keeps normal Undo editing", async () => {
+    vi.mocked(api.simulateLive).mockResolvedValue(recording);
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    await mount();
+    await click("Run Simulation", true);
+    expect(workspace().result).toEqual(recording);
+    await click("Edit");
+    const imported = structuredClone(example);
+    delete imported.agent_modifiers;
+    delete imported.window_escape_context;
+    await openProject(imported);
+    expect(workspace()).toEqual({
+      building: imported,
+      result: null,
+      live: null,
+    });
+    expect(button("Undo").disabled).toBe(true);
+    await click("Clear Plan");
+    expect(workspace().building.agent_modifiers).toBeUndefined();
+    await click("Undo");
+    expect(workspace().building).toEqual(imported);
+    expect(workspace().result).toBeNull();
+  });
+  it("keeps the current layout, history and results when opening is cancelled", async () => {
+    vi.mocked(api.simulateLive).mockResolvedValue(recording);
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
+    await mount();
+    await click("Run Simulation", true);
+    await click("Edit");
+    const previous = structuredClone(workspace());
+    await openProject({ ...example, seed: 120 });
+    expect(workspace()).toEqual(previous);
+    expect(document.body.textContent).not.toContain("Project opened");
+  });
+  it("exports the accepted request and restores its recording without rerunning or mixing it with the editable drawing", async () => {
+    const blobs: Blob[] = [];
+    const createUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation((blob) => {
+        blobs.push(blob as Blob);
+        return "blob:project";
+      });
+    const revokeUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    try {
+      vi.mocked(api.simulateLive).mockResolvedValue(recording);
+      await mount();
+      await click("Run Simulation", true);
+      const sent = structuredClone(
+        vi.mocked(api.simulateLive).mock.calls[0]![0],
+      );
+      await click("Edit");
+      await click("File");
+      await click("Save Project");
+      await expect
+        .poll(async () => {
+          await act(async () => {});
+          return blobs.length;
+        })
+        .toBe(1);
+      const exported = JSON.parse(await blobs[0]!.text());
+      expect(exported.version).toBe(2);
+      expect(exported.run.input).toEqual(sent);
+      expect(exported.run.result).toEqual(recording);
+      const changed = { ...sent, seed: sent.seed + 1 };
+      const text = await serializeProject(
+        changed,
+        null,
+        new Map(),
+        exported.run,
+      );
+      const input = document.querySelector<HTMLInputElement>(
+        '[aria-label="Open ExitZero project"]',
+      )!;
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: [new File([text], "recorded.exitzero")],
+      });
+      await act(async () =>
+        input.dispatchEvent(new Event("change", { bubbles: true })),
+      );
+      await expect
+        .poll(async () => {
+          await act(async () => {});
+          return document.body.textContent;
+        })
+        .toContain("Open Simulation or Analytics");
+      expect(workspace()).toEqual({
+        building: sent,
+        result: recording,
+        live: null,
+      });
+      await click("Simulation");
+      expect(document.body.textContent).toContain("uses its original layout");
+      expect(document.body.textContent).toContain(
+        "Engine identity unavailable",
+      );
+      expect(api.simulateLive).toHaveBeenCalledTimes(1);
+      expect(api.simulate).not.toHaveBeenCalled();
+      await click("Edit");
+      await click("File");
+      await click("Export JSON");
+      expect(JSON.parse(await blobs[1]!.text())).toEqual(changed);
+      await click("File");
+      const include = [
+        ...document.querySelectorAll<HTMLInputElement>(
+          'input[type="checkbox"]',
+        ),
+      ].find((el) =>
+        el.parentElement?.textContent?.includes("Include simulation recording"),
+      )!;
+      expect(include.checked).toBe(true);
+      await act(async () => include.click());
+      await click("Save Project");
+      await expect
+        .poll(async () => {
+          await act(async () => {});
+          return blobs.length;
+        })
+        .toBe(3);
+      const layoutOnly = JSON.parse(await blobs[2]!.text());
+      expect(layoutOnly.version).toBe(1);
+      expect(layoutOnly.run).toBeUndefined();
+      expect(layoutOnly.building).toEqual(changed);
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+      download.mockRestore();
+    }
+  });
+  it("rejects a damaged saved run before replacing the current workspace", async () => {
+    await mount();
+    const previous = structuredClone(workspace());
+    const run = await createSavedRun(example, recording);
+    const value = JSON.parse(
+      await serializeProject(example, null, new Map(), run),
+    );
+    value.run.input.seed++;
+    const input = document.querySelector<HTMLInputElement>(
+      '[aria-label="Open ExitZero project"]',
+    )!;
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File([JSON.stringify(value)], "damaged.exitzero")],
+    });
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    await act(async () =>
+      input.dispatchEvent(new Event("change", { bubbles: true })),
+    );
+    await expect
+      .poll(async () => {
+        await act(async () => {});
+        return document.body.textContent;
+      })
+      .toContain("fingerprint does not match");
+    expect(workspace()).toEqual(previous);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.simulateLive).not.toHaveBeenCalled();
+  });
+  it("retains the last finished run through clearing the drawing and warns until that recording is exported", async () => {
+    let blob: Blob | undefined;
+    const createUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation((value) => {
+        blob = value as Blob;
+        return "blob:retained-run";
+      });
+    const revokeUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    try {
+      vi.mocked(api.simulateLive).mockResolvedValue(recording);
+      await mount();
+      await click("Run Simulation", true);
+      const sent = structuredClone(
+        vi.mocked(api.simulateLive).mock.calls[0]![0],
+      );
+      const before = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(before);
+      expect(before.defaultPrevented).toBe(true);
+      await click("Edit");
+      await click("Clear Plan");
+      expect(workspace().result).toBeNull();
+      await click("File");
+      await click("Save Project");
+      await expect
+        .poll(async () => {
+          await act(async () => {});
+          return blob;
+        })
+        .toBeDefined();
+      const saved = JSON.parse(await blob!.text());
+      expect(saved.building.walls).toEqual([]);
+      expect(saved.run.input).toEqual(sent);
+      expect(saved.run.result).toEqual(recording);
+      const after = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(after);
+      expect(after.defaultPrevented).toBe(false);
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+      download.mockRestore();
+    }
   });
 });
 
@@ -263,7 +521,7 @@ describe("optimization editor history", () => {
           .textContent,
       ).toContain(saved.name);
       await click("Computations");
-      await click("Open results");
+      await click("Open results", true);
       expect(workspace().building).toEqual(other);
       await click("Edit");
       await click("Save");
@@ -330,7 +588,7 @@ describe("optimization editor history", () => {
   it("preserves the original recording after applying a candidate and rerunning", async () => {
     vi.mocked(api.simulateLive).mockResolvedValue(recording);
     await mount();
-    await click("Run Simulation");
+    await click("Run Simulation", true);
     const original = structuredClone(workspace().building);
     const improved = structuredClone(original);
     improved.doors[0]!.width += 0.5;
@@ -350,7 +608,7 @@ describe("optimization editor history", () => {
     await click("Apply candidate");
     const rerun = { ...recording, clearance_steps: 2 };
     vi.mocked(api.simulate).mockResolvedValue(rerun);
-    await click("Calculate Results");
+    await click("Calculate Results", true);
     expect(workspace().building).toEqual(improved);
     expect(document.body.textContent).toContain(
       "Actual original and modified outcomes",
@@ -365,7 +623,7 @@ describe("optimization editor history", () => {
   it("watches the selected stress recording without replacing the editable layout or baseline", async () => {
     vi.mocked(api.simulateLive).mockResolvedValue(recording);
     await mount();
-    await click("Run Simulation");
+    await click("Run Simulation", true);
     const original = structuredClone(workspace().building);
     const modified = { ...original, blocked_exit_ids: ["west"] };
     vi.mocked(api.stressTest).mockImplementation(
@@ -496,7 +754,7 @@ describe("stopping live simulation", () => {
   it("aborts, discards old results and late frames, restores controls, and can run again", async () => {
     vi.mocked(api.simulateLive).mockResolvedValueOnce(recording);
     await mount();
-    await click("Run Simulation");
+    await click("Run Simulation", true);
     expect(workspace().result).toEqual(recording);
     vi.mocked(api.simulateLive).mockImplementationOnce(
       (_building, onFrame, signal) =>
@@ -529,7 +787,7 @@ describe("stopping live simulation", () => {
       frame: recording.frames[0],
     });
     vi.mocked(api.simulateLive).mockResolvedValueOnce(recording);
-    await click("Run Simulation");
+    await click("Run Simulation", true);
     expect(workspace().result).toEqual(recording);
     expect(document.body.textContent).toContain("Recording ready.");
     expect(document.body.textContent).not.toContain("Stop Simulation");
@@ -574,7 +832,7 @@ describe("stopping analysis computations", () => {
     async (action) => {
       vi.mocked(api.simulateLive).mockResolvedValue(recording);
       await mount();
-      await click("Run Simulation");
+      await click("Run Simulation", true);
       await click("Analytics");
       let finish!: () => void;
       if (action === "Stress Test") {

@@ -33,8 +33,11 @@ Open the printed **App** URL. Settings should show **Backend online**. To previe
 Agents that make no meaningful progress for two simulated seconds actively
 replan and try other known exits, bypassing the normal congestion commitment.
 The run does not stop for inactivity while an exit route, local escape path, or
-window approach remains available; `max_steps` still bounds every run. Once no
-such option remains, 15 seconds without meaningful movement (at least 0.1 m) or
+window approach remains available. Pending reaction timers and Curious discovery
+also keep the run active; `max_steps` still bounds every run. Modified runs scale
+progress thresholds to the occupant's effective speed so slow movement is not
+mistaken for inactivity. Once no such option remains, 15 seconds without
+meaningful movement (normally at least 0.1 m) or
 successful arrival ends the incomplete run as `movement_stagnation`, with the
 occupants still inside counted as `remaining` and no full-clearance time.
 
@@ -102,6 +105,69 @@ EXITZERO_BACKEND_URL='http://127.0.0.1:<backend-port>' npm run dev
 
 `EXITZERO_BACKEND_URL` is a launcher/proxy setting and does not enter the browser bundle. The frontend uses relative `/api` URLs by default. For a deliberately separate public API, set `VITE_API_BASE_URL` when running dev or building; Vite embeds that override into the bundle. Direct backend CORS allows HTTP loopback origins (`localhost`, `127.0.0.1`, and `[::1]`) on any valid port. Production hosting continues to honor its supplied `PORT` and serve the frontend and API together.
 
+## Agent personalities and walking speed
+
+Open **Edit → Agent personalities…** to choose which personalities can appear
+in the next evacuation. All six presets are allowed by default. Set
+**Occupants with a personality (%)** to control their frequency: the default
+is a **30% chance per occupant**, with everyone else neutral. Small populations
+may differ from exactly 30%. Selected occupants receive one allowed personality
+with equal chance. **Allow all** and **Clear all** change the allow list;
+clearing it makes everyone neutral. Click **Save changes** to apply the settings
+to future runs; individual occupants and spawn zones need no manual setup.
+
+| Personality      | Default behavior                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Older            | Slower walking speed and acceleration.                                                                                                                    |
+| Scared           | Waits four seconds before moving, walks slowly, and more strongly avoids known hazards.                                                                   |
+| Aggressive       | Walks faster and gives other moving occupants more responsibility for yielding. Body separation and obstacle checks still apply.                          |
+| Calm             | Prefers less crowded routes and more strongly avoids known hazards.                                                                                       |
+| Limited mobility | Reduced walking speed and acceleration, independent of acquired hazard injury.                                                                            |
+| Curious          | Explores until personally seeing the emergency, then evacuates. Reports alone do not satisfy curiosity. With no emergency configured, evacuates normally. |
+
+Curious agents discover danger through their own sight rather than receiving
+its hidden location. They may remain until the step limit when vision is disabled
+or no useful exploration route is available. They still accumulate exposure,
+respect collisions, and cannot use a window to bypass the discovery requirement.
+An exit closure alone does not activate curiosity.
+
+**Walking speed variation (%)** adds a fixed, seeded difference to each person's
+walking pace; new evacuation layouts normally use **±5%**. The base pace is
+1.3 m/s, scaled by the personality, individual variation, and any acquired injury.
+Crowding can make actual movement slower. **Adjust effects** exposes the preset's
+numeric movement and routing parameters. Labels are illustrative experiment
+settings, not calibrated demographic or psychological predictions. Pursuit keeps
+its separate survivor movement settings.
+
+Click an occupant in a live run or recording to see their **personality badge**
+and **walking speed**, displayed in the selected units. **Movement details**
+contains variation, acceleration, reaction delay, and routing preferences. Live
+streams send the actual spawn assignments before movement begins; recordings
+retain those same assignments. Old recordings without modifier metadata display
+“Modifier information unavailable” rather than inferring traits from the current
+layout.
+
+The editor saves full modifier definitions in `agent_modifiers`, the allowed IDs
+in `spawn_modifier_ids`, the selection chance in `personality_fraction` (0–1),
+and the fractional speed spread in `agent_speed_variation` (0–0.2). An empty allow
+list disables automatic personalities. Raw API requests that omit the allow list
+retain legacy or explicit occupant/group assignments; automatic and explicit
+assignments cannot be combined. A separate seeded random stream preserves initial
+positions when personality settings change, and equivalent stress-test and
+optimization scenarios reuse the same assignments.
+
+Canvas cues identify personalities during live runs, replay, and exports: Curious
+occupants have a gold question mark, Scared occupants a purple tint, and Aggressive
+occupants orange chevrons. Recorded yielding interactions flash orange between
+the people involved, labeled **Priority** and **Yield**. These show actual avoidance,
+not knockdowns or injury; injury body colors remain visible. Calm occupants have
+teal rings and mobility presets muted rings. Reduced-motion preferences suppress
+the spawn bounce and expanding pulses.
+
+See [the personality guide](docs/personalities.md) for exact preset values and
+[the shared example](shared/examples/agent-modifiers.json) for explicit group
+assignments supported by the JSON contract.
+
 ## Exact occupant placement
 
 Use **People → Place occupant** to set exact starting centres. Select a marker
@@ -139,6 +205,12 @@ using Render's `PORT` (image default `10000`; an unset local port is automatic).
 `EXITZERO_FRONTEND_DIR=/app/frontend` and one compute worker to limit concurrent
 simulation memory use on a 512 MB instance. Large populations, long recordings,
 and stress batches can still exceed that budget; use modest demo runs.
+
+The Docker build stamps Rust recordings with Render's `RENDER_GIT_COMMIT`, using
+Render's documented [environment-to-build-argument translation](https://render.com/docs/docker#environment-variable-translation).
+Other builders can pass `--build-arg EXITZERO_BUILD_REVISION=<full-source-revision>`
+for the clean source being built. Without a valid stamp, the engine still records
+its package/model versions and marks the build revision unavailable.
 
 To try the production service locally with Docker:
 
@@ -205,7 +277,7 @@ All bodies and property names use JSON and snake_case. Computation requests requ
 
 Errors have the shape `{"error":{"code":"validation_error","message":"..."}}`. Invalid scenario semantics and failed occupant placement return `422`; JSON syntax, shape, and content-type errors preserve Axum's relevant `4xx` status with code `invalid_json`. The frontend validates successful response shapes against the shared schemas and exposes `ApiError` with `status`, `code`, and `message`; network errors use status `0`.
 
-The studio uses `POST /api/simulate/live` with a `BuildingScenario` body. Its `application/x-ndjson` response emits `SimulationStreamEvent` objects, one per line: `{type: "frame", frame}` during computation, followed by `{type: "complete", result}` containing the ordinary `SimulationResult` and recording. Errors after streaming starts use `{type: "error", error: {code, message}}`. New dialogue is streamed as `{type: "chat", communication_events, agent_events}` after its corresponding frame. Frames are paced by their simulated timestamps; disconnecting cancels the worker. Clients can supply an optional `?run_id=<unique ID>` (1–64 letters, digits, hyphens or underscores). During that run, `POST /api/simulate/live/{run_id}/speed` accepts and returns `LiveSpeedControl`: `{speed: 1 | 2 | 4 | 8}`. Speed changes affect wall-clock pacing, preserving physics time steps and simulated metrics; completed or disconnected runs release their controls. The batch `/api/simulate` endpoint remains available to integrations.
+The studio uses `POST /api/simulate/live` with a `BuildingScenario` body. Its `application/x-ndjson` response emits `SimulationStreamEvent` objects, one per line: ordinary evacuation streams first send `{type: "initialized", agent_modifiers}` with the actual spawn assignments, then `{type: "frame", frame}` during computation, followed by `{type: "complete", result}` containing the ordinary `SimulationResult` and recording. Errors after streaming starts use `{type: "error", error: {code, message}}`. New dialogue is streamed as `{type: "chat", communication_events, agent_events}` after its corresponding frame. Frames are paced by their simulated timestamps; disconnecting cancels the worker. Clients can supply an optional `?run_id=<unique ID>` (1–64 letters, digits, hyphens or underscores). During that run, `POST /api/simulate/live/{run_id}/speed` accepts and returns `LiveSpeedControl`: `{speed: 1 | 2 | 4 | 8}`. Speed changes affect wall-clock pacing, preserving physics time steps and simulated metrics; completed or disconnected runs release their controls. The batch `/api/simulate` endpoint remains available to integrations.
 
 From the repository root, with both servers running, substitute the printed App URL:
 
@@ -258,13 +330,69 @@ The example is a 30×20 m workspace with angled and straight walls, two exits, t
 - Choose **Openings → Door** or **Window** and click near a wall. A door with an enclosed room on one side and exterior space on the other automatically becomes an exit. Close the wall perimeter first; the workspace edge does not define the exterior. Interior doors remain doors, and wall/opening edits refresh classifications while preserving IDs and blocked states. Adjust width and offset in Properties.
 - Under **People**, choose **Draw Polygon** and click corners, then click the first corner or press Enter to finish. Escape cancels. **Draw Zone** draws rectangles; **Fill Room** creates one polygon matching the room boundary, with holes for enclosed inner rooms. **Place occupant** sets an exact position. Select a region to edit its count, move it, or scale its bounds. Furniture and walls remain excluded by Rust placement checks.
 - Editing, deleting, or adding walls that affect an automatic room fill removes that fill. Use **Fill Room** again for the updated room, or Undo to restore the original walls and fill together. Manual spawn zones and unaffected room fills remain in place.
-- **Objects** contains rectangular blockers and furniture styles. All furniture, including chairs, blocks its full rectangle; symbol styles last this session.
+- **Objects** contains rectangular blockers and furniture styles. All furniture, including chairs, blocks its full rectangle. Save Project preserves the symbols; building-only JSON and browser layout saves retain the blocking geometry.
 - **Insert → Stair area** draws a walkable single-floor marker. **Tornado shelter zone** is available there when the selected scenario is Tornado; existing zones remain editable in other modes.
 - **View** groups grid visibility/spacing, snapping, measurement labels, drawing-area size, and fullscreen.
 - Use **Select / move** to drag elements. Drag a selected wall's endpoint to reshape it. Moving a wall carries its openings with it; deleting a wall removes its openings and stale blocked-exit references.
 - Use the element dropdown and numeric inspector for precise coordinates and dimensions. Select an exit to toggle whether it is blocked. Invalid edits are rejected with an explanation.
 - **Undo/Redo** restores up to 50 edits. Canvas keyboard shortcuts: Delete/Backspace removes the selection, Escape cancels a gesture/selection, and Ctrl/Cmd+Z undoes (Shift redoes).
 - **File → New Layout** creates an empty draft. File also provides named browser saves, saved layouts, template saving, JSON import/export, and DXF import. **Load example building** remains on the welcome screen. JSON imports must be under 2 MB; export keeps a portable backup. Draft layouts can be saved before exits and occupants are added.
+
+**File → Import image…** puts a PNG/JPEG floor plan straight onto the drawing
+area as a locked background. The first image starts a fresh drawing; the usual
+unsaved-work confirmation and Undo protect the previous layout. The image is
+fitted to the drawing area, with its proportions preserved. Trace it using the
+existing wall, opening, people, and object tools. No setup points are required.
+**Tracing image** provides visibility, opacity, size, position, replacement,
+and removal controls. The fitted size is approximate; optionally enter the
+image's actual width for accurate measurements. Changing image settings does
+not rescale existing drawn geometry. Clearing the plan keeps the reference.
+The image and settings are stored separately in this browser and restored
+when the matching layout is reopened. They are not included in building JSON,
+simulation requests, or exported floor-plan images. **Save Project** includes
+the image for use in another browser. Use flat, undistorted plans: image sizing preserves
+the original proportions, without perspective correction, rotation, automatic recognition,
+or PDF support. Images must be at most 10 MB, 20 megapixels, and 8,192 pixels
+per side.
+
+**File → Save Project** downloads a portable `.exitzero` file containing the
+building, its emergency/occupant settings, furniture drawing styles, and the
+optional tracing image with its visibility, size, position, and opacity. Image
+sizing retains its fitted/custom distinction; a fitted image is still approximate.
+**Open Project…** validates the entire file and decodes its image before asking
+to replace the current workspace. Cancellation or an invalid file leaves the
+current project intact. Opening starts a fresh Undo history, replaces the previous
+recording, and clears old comparisons; existing browser saves remain available.
+Save Project first to keep a copy of the current workspace.
+
+Project files are limited to 20 MB, including a building of at most
+2 MB and an optional PNG/JPEG of at most 10 MB. Version 1 contains the layout
+and reference assets. Version 2 can also include one finished simulation recording
+and its exact original request. When a recording is available, **File → Include
+simulation recording** controls whether **Save Project** includes it. Leaving it
+out creates a version 1 layout-only file. An oversized recording produces an
+error with that option; it is never silently omitted.
+
+Opening a version 2 file restores its playback, Agent Chat, and recorded analytics
+without running the engine again. Playback uses the recording's original floor
+plan even if the editable drawing has since changed, and labels that difference.
+Finished incomplete/timeout outcomes can be saved; cancelled live streams are not
+finished recordings. New finished API runs replace the one stored run; editor
+changes retain its independent input. Unsaved recordings trigger a warning before
+replacing the project or leaving the page. **Simulation → Details → Engine identity**
+shows the recorded Rust version, full build revision when available, model and
+contract versions, and nominal sampling stride. The project retains these values
+from the recorded result, even when reopened on a newer server. Older recordings
+remain engine-unverified; locally modified builds without a revision stamp also
+remain unverified. Recorded-run comparisons disclose unknown or different engines alongside
+existing fairness checks. Matching identities do not guarantee identical outcomes
+across platforms. See the [recording format and stamping rules](docs/run-recordings.md).
+
+Neither version includes Undo history, curve-editing groups, or global preferences
+such as units and grid settings. Building JSON import/export and named local saves remain separate
+options. Only the unchanged building contract is sent to Rust; the image and
+furniture symbols do not change simulation behavior. No account or cloud storage
+is involved.
 
 API requests use the current edited layout. Computation buttons remain disabled until it has exits, occupants, and valid geometry. Run Simulation records actual movement; Analytics shows its metrics and a world-coordinate heatmap of accumulated crowd delay. Stress Test compares independently modified layouts against its own baseline.
 
@@ -337,11 +465,15 @@ the ordinary communication rules. Unseen windows never become escape targets.
 Window approach paths use the same learned obstacle map as normal navigation;
 physical collision checks still enforce unseen objects.
 
-Expected travel follows the remaining personal graph route, including known
-turns and hazards. Occluded route segments carry a spatially varying detour estimate
-seeded by scenario and occupant, rather than assuming straight-line travel.
-These estimates do not read hidden geometry or invent actual movement. The same
-seed reproduces decisions; discovering a blockage changes the personal graph.
+Expected travel follows the selected personal graph route, including its turns
+and learned detours, divided by the occupant's current walking-speed cap.
+Hazard, congestion, and uncertainty penalties influence route selection; they
+are not counted as extra travel seconds in the exit-versus-window comparison.
+While someone approaches or searches for a window, the simulator refreshes a
+safe normal-exit alternative from their current position every half simulated
+second (rounded up to a physics tick). It does not require them to retrace stale
+exit waypoints from before their window approach. These estimates use personal
+knowledge and do not reveal hidden geometry or invent actual movement.
 
 In ground-floor escape scenarios (including the default assumptions), occupants may search for unknown
 windows if a viewing detour plus an uncertain preparation/traversal allowance
@@ -361,6 +493,10 @@ including the approach, remaining preparation, active traversal, and each person
 already queued or assigned and approaching. Earlier assignments reserve expected
 service before their occupants physically arrive, so a nearby busy window can
 lose to a farther free one. Timing accounts for each occupant's injury speed cap.
+The growing queue can also make a normal exit preferable: occupants stop joining
+an uncompetitive window queue, and existing occupants can leave it when their
+exit alternative becomes materially faster. An active crossing finishes rather
+than jumping back indoors.
 These estimates simplify future arrivals and delays; they are not validated queue
 predictions. Failed sampled navigation justifies another escape option, not
 classifying people as trapped.

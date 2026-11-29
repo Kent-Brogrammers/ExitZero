@@ -1,3 +1,4 @@
+import { withAutomaticModifiers } from "./editor/agentModifiers";
 import { halloweenPreset } from "./editor/presets";
 import { useDisplayUnits } from "./utils/useDisplayUnits";
 import type { ReplayTarget } from "./simulation/replayTarget";
@@ -10,6 +11,7 @@ import { withoutObjectNames } from "./editor/names";
 import { buildingError } from "./editor/geometry";
 import { withWindowEscapeDefaults } from "./editor/openings";
 import { BuildingWorkspace } from "./editor/BuildingWorkspace";
+import { createSavedRun, type SavedRun } from "./simulation/savedRun";
 import type { BuildingEditorHandle } from "./editor/BuildingEditor";
 import { StudioPopover } from "./ui/StudioPopover";
 import { StudioWelcome } from "./studio/StudioWelcome";
@@ -84,8 +86,10 @@ export default function App() {
   }, []);
 
   const [building, setBuilding] = useState<BuildingScenario>(() =>
-    withWindowEscapeDefaults(
-      structuredClone(defaultOffice as BuildingScenario),
+    withAutomaticModifiers(
+      withWindowEscapeDefaults(
+        structuredClone(defaultOffice as BuildingScenario),
+      ),
     ),
   );
   const [halloweenMusic, setHalloweenMusic] = useState(false);
@@ -94,7 +98,11 @@ export default function App() {
     JSON.stringify(building),
   );
   const [layoutRevision, setLayoutRevision] = useState(0);
+  const [projectRun, setProjectRun] = useState<SavedRun | null>(null);
+  const [exportedRunId, setExportedRunId] = useState<string | null>(null);
+  const unsavedRecording = !!projectRun && projectRun.id !== exportedRunId;
   const editor = useRef<BuildingEditorHandle | null>(null);
+  const preserveProjectSettings = useRef(false);
   const [activeLayout, setActiveLayout] = useState<UserTemplate | null>(null);
   const [saveMode, setSaveMode] = useState<
     "save" | "saveAs" | "template" | null
@@ -102,7 +110,9 @@ export default function App() {
   const [libraryRevision, setLibraryRevision] = useState(0);
   const dirty = JSON.stringify(building) !== savedLayoutJson;
   function markSaved(next: BuildingScenario, reason?: "export" | "replace") {
-    if (reason === "replace") setActiveLayout(null);
+    if (reason === "replace") {
+      setActiveLayout(null);
+    }
     // A JSON backup does not update the opened browser copy.
     if (reason === "export" && activeLayout) return;
     setSavedLayoutJson(JSON.stringify(next));
@@ -152,19 +162,21 @@ export default function App() {
     },
   };
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !unsavedRecording) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, unsavedRecording]);
   function canReplace(name: string) {
     return (
-      JSON.stringify(building) === savedLayoutJson ||
+      (JSON.stringify(building) === savedLayoutJson && !unsavedRecording) ||
       window.confirm(
-        `Replace your unsaved layout with ${name}? Save it in My Templates or export JSON first to keep a copy.`,
+        unsavedRecording
+          ? `Replace your layout and unsaved recording with ${name}? Save Project first to keep the recording.`
+          : `Replace your unsaved layout with ${name}? Save it in My Templates or export JSON first to keep a copy.`,
       )
     );
   }
@@ -173,12 +185,19 @@ export default function App() {
     name: string,
     action: "edit" | "simulate",
     source?: UserTemplate,
+    preserveModifierSettings = false,
   ) {
     if (busy || !canReplace(name)) return false;
+    preserveProjectSettings.current = false;
     // Pass this same independent copy to run(), without waiting for React state.
     setHalloweenMusic(!source && next === halloweenPreset.building);
-    const selected = withWindowEscapeDefaults(structuredClone(next));
+    const restored = withWindowEscapeDefaults(structuredClone(next));
+    const selected = preserveModifierSettings
+      ? restored
+      : withAutomaticModifiers(restored);
     setBuilding(selected);
+    setProjectRun(null);
+    setExportedRunId(null);
     setBaseline(null);
     setActiveLayout(source?.kind === "layout" ? structuredClone(source) : null);
     markSaved(selected);
@@ -199,7 +218,8 @@ export default function App() {
     return true;
   }
   function changeBuilding(next: BuildingScenario) {
-    next = withWindowEscapeDefaults(next);
+    if (!preserveProjectSettings.current)
+      next = withAutomaticModifiers(withWindowEscapeDefaults(next));
     const namesOnly =
       JSON.stringify(withoutObjectNames(building)) ===
       JSON.stringify(withoutObjectNames(next));
@@ -208,9 +228,14 @@ export default function App() {
     setLive(null);
     if (result && !baseline)
       setBaseline({
-        building: structuredClone(building),
+        building: structuredClone(
+          projectRun?.result === result ? projectRun.input : building,
+        ),
         result,
-        source: officeDemo === "recorded" ? "recorded_demo" : "computed",
+        source:
+          officeDemo === "recorded" || projectRun?.source === "saved_demo"
+            ? "recorded_demo"
+            : "computed",
       });
     setResult(null);
     setStressResult(null);
@@ -219,6 +244,32 @@ export default function App() {
     setViewOriginal(false);
     setOptimization(null);
     if (officeDemo) setOfficeDemo("edited");
+    setMessage("");
+  }
+  function openProjectBuilding(next: BuildingScenario, run: SavedRun | null) {
+    // Portable projects preserve their saved model settings exactly, including
+    // legacy neutral populations. No current automatic defaults are injected.
+    preserveProjectSettings.current = true;
+    setBuilding(next);
+    markSaved(next, "replace");
+    setProjectRun(run);
+    setExportedRunId(run?.id ?? null);
+    setBaseline(null);
+    setResult(run?.result ?? null);
+    setStressResult(null);
+    setStressJobId(null);
+    setScenarioReplay(null);
+    setViewOriginal(false);
+    setOptimization(null);
+    setReplayTarget(
+      run
+        ? { source: run.result, step: run.result.frames[0]!.step, request: 0 }
+        : null,
+    );
+    setOfficeDemo(null);
+    setLive(null);
+    setHalloweenMusic(false);
+    previousWorkspace.current = null;
     setMessage("");
   }
   const [connection, setConnection] = useState<
@@ -370,6 +421,9 @@ export default function App() {
     baseline: BaselineRecording | null;
     stressJobId: string | null;
     activeLayout: UserTemplate | null;
+    projectRun: SavedRun | null;
+    exportedRunId: string | null;
+    preserveProjectSettings: boolean;
   } | null>(null);
   // Viewing the saved demo should not replace the recoverable drawing it temporarily hides.
   const draftWorkspace =
@@ -387,6 +441,7 @@ export default function App() {
           "your recovered draft",
           "edit",
           draft.sourceLayout,
+          true,
         )
       )
         return false;
@@ -405,6 +460,11 @@ export default function App() {
     setLive(null);
     try {
       const recording = await loadOfficeDemo();
+      const run = await createSavedRun(
+        officeDemoBuilding,
+        recording,
+        "saved_demo",
+      );
       previousWorkspace.current ??= {
         building,
         result,
@@ -414,8 +474,14 @@ export default function App() {
         baseline,
         stressJobId,
         activeLayout,
+        projectRun,
+        exportedRunId,
+        preserveProjectSettings: preserveProjectSettings.current,
       };
       setBuilding(structuredClone(officeDemoBuilding));
+      preserveProjectSettings.current = false;
+      setProjectRun(run);
+      setExportedRunId(run.id);
       setBaseline(null);
       markSaved(officeDemoBuilding);
       setActiveLayout(null);
@@ -444,6 +510,9 @@ export default function App() {
     if (busy || !previous) return;
     if (!canReplace("your previous layout")) return;
     setBuilding(previous.building);
+    setProjectRun(previous.projectRun);
+    setExportedRunId(previous.exportedRunId);
+    preserveProjectSettings.current = previous.preserveProjectSettings;
     setResult(previous.result);
     setStressResult(previous.stressResult);
     setOptimization(previous.optimization);
@@ -488,6 +557,16 @@ export default function App() {
       );
       return;
     }
+    const usesEditableLayout = scenario === building;
+    if (action !== "watch") {
+      const configured = withAutomaticModifiers(scenario);
+      if (configured !== scenario) {
+        if (scenario === building) setBuilding(configured);
+        scenario = configured;
+      }
+    }
+    // Dispatch the same independent request snapshot later paired with its result.
+    scenario = structuredClone(scenario);
     setBusy(true);
     setLive(null);
     setMessage("Sending request…");
@@ -518,7 +597,7 @@ export default function App() {
       if (action === "simulate") {
         setScenarioReplay(null);
         setViewOriginal(false);
-        if (officeDemo && scenario === building) setOfficeDemo("live");
+        if (officeDemo && usesEditableLayout) setOfficeDemo("live");
         setResult(null);
         setStressResult(null);
         setStressJobId(null);
@@ -586,10 +665,23 @@ export default function App() {
             );
           },
           id,
+          (agent_modifiers) => {
+            if (!controller.signal.aborted)
+              setLive((previous) =>
+                previous ? { ...previous, agent_modifiers } : previous,
+              );
+          },
         );
         acceptCompletion();
+        const savedRun = recording.frames.length
+          ? await createSavedRun(scenario, recording, "computed", id)
+          : null;
+        acceptCompletion();
+        setProjectRun(savedRun);
         setResult(recording);
-        setMessage("Recording ready.");
+        setMessage(
+          "Recording ready. Use Edit → File → Save Project to keep it.",
+        );
       } else if (action === "calculate") {
         const recording = await api.simulate(
           scenario,
@@ -598,6 +690,11 @@ export default function App() {
           updateJob,
         );
         acceptCompletion();
+        const savedRun = recording.frames.length
+          ? await createSavedRun(scenario, recording, "computed", id)
+          : null;
+        acceptCompletion();
+        setProjectRun(savedRun);
         setScenarioReplay(null);
         setViewOriginal(false);
         setResult(recording);
@@ -718,6 +815,11 @@ export default function App() {
       )
         return;
       const computed = await api.jobResult(id, request);
+      const savedRun =
+        request.kind === "simulate" &&
+        (computed as SimulationResult).frames.length
+          ? await createSavedRun(source, computed as SimulationResult)
+          : null;
       if (JSON.stringify(source) !== JSON.stringify(building)) {
         setBuilding(structuredClone(source));
         setLayoutRevision((value) => value + 1);
@@ -731,6 +833,7 @@ export default function App() {
         setOfficeDemo(null);
       }
       if (request.kind === "simulate") {
+        setProjectRun(savedRun);
         setResult(computed as SimulationResult);
         const recording = computed as SimulationResult;
         setReplayTarget((previous) => ({
@@ -901,6 +1004,11 @@ export default function App() {
                   type="button"
                   className="studio-control"
                   disabled={busy || !!buildingError(building, false)}
+                  title={
+                    projectRun
+                      ? "Save the layout in this browser. Use File → Save Project to include its recording."
+                      : undefined
+                  }
                   onClick={save}
                 >
                   Save
@@ -1092,6 +1200,11 @@ export default function App() {
               editorRef={editor}
               building={building}
               onChange={changeBuilding}
+              onOpenProject={openProjectBuilding}
+              projectRun={projectRun}
+              onProjectSaved={(run) => {
+                if (run) setExportedRunId(run.id);
+              }}
               result={result}
               live={live}
               onLiveSpeedChange={changeLiveSpeed}
@@ -1193,7 +1306,9 @@ export default function App() {
                   }}
                   result={result}
                   stressResult={stressResult}
-                  building={building}
+                  building={
+                    projectRun?.result === result ? projectRun.input : building
+                  }
                   baseline={baseline}
                   onWatchOriginal={() => {
                     setScenarioReplay(null);

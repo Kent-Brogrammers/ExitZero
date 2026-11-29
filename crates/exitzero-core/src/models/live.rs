@@ -20,6 +20,9 @@ pub struct LiveSpeedControl {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SimulationStreamEvent {
+    Initialized {
+        agent_modifiers: super::AgentModifierRecording,
+    },
     Frame {
         frame: AnimationFrame,
     },
@@ -28,7 +31,7 @@ pub enum SimulationStreamEvent {
         agent_events: Vec<AgentEvent>,
     },
     Complete {
-        result: SimulationResult,
+        result: Box<SimulationResult>,
     },
     Error {
         error: SimulationStreamError,

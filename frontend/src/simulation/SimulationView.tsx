@@ -35,6 +35,7 @@ import { syntheticBuilding, syntheticResult } from "./playback.fixture";
 import { SimulationSummary } from "./SimulationSummary";
 import { frameLayout } from "./frameLayout";
 import { SimulationDetails } from "./SimulationDetails";
+import { RecordingMetadataDetails } from "./RecordingMetadataDetails";
 import { AgentChat } from "./AgentChat";
 import { outcomeExplanation } from "../analytics/presentation";
 import { StudioPopover } from "../ui/StudioPopover";
@@ -49,6 +50,7 @@ import { agentTrail, drawAgentInspection, pickAgent } from "./agentInspection";
 import "./SimulationView.css";
 
 interface SimulationViewProps {
+  recordingLabel?: string;
   building: BuildingScenario;
   result: SimulationResult | null;
   live?: LiveSimulation | null;
@@ -71,6 +73,7 @@ interface PlaybackProps extends SimulationViewProps {
 }
 
 function Playback({
+  recordingLabel,
   building,
   replayTarget,
   result,
@@ -175,10 +178,13 @@ function Playback({
       displayOptions,
     );
     const palette = canvasPalette(element);
-    const effects = createAgentEffects([
-      ...(recording?.communication_events ?? []),
-      ...(recording?.agent_events ?? []),
-    ]);
+    const effects = createAgentEffects(
+      [
+        ...(recording?.communication_events ?? []),
+        ...(recording?.agent_events ?? []),
+      ],
+      recording?.agent_modifiers,
+    );
     const trailSampler =
       recording && displayOptions.showTraffic
         ? createRecordedTrails(recording)
@@ -550,6 +556,11 @@ function Playback({
                 building={building}
                 states={frame?.window_states}
               >
+                {!synthetic && (
+                  <RecordingMetadataDetails
+                    metadata={recording.recording_metadata}
+                  />
+                )}
                 <section
                   className="simulation-detail-section"
                   aria-label="Recording information"
@@ -687,6 +698,7 @@ function Playback({
       </div>
       {analyticsOpen && (
         <SimulationSummary
+          recordingLabel={recordingLabel}
           result={recording}
           synthetic={synthetic}
           playheadTime={frame ? time : null}
@@ -699,6 +711,7 @@ function Playback({
 }
 
 export function SimulationView({
+  recordingLabel,
   building,
   result,
   replayTarget,
@@ -768,7 +781,7 @@ export function SimulationView({
                 : preview
                   ? "SYNTHETIC PREVIEW"
                   : result
-                    ? "API recording"
+                    ? (recordingLabel ?? "API recording")
                     : "Awaiting simulation"}
           </span>
           <label className="playback-preview-toggle">
@@ -905,6 +918,7 @@ export function SimulationView({
         />
       ) : (
         <Playback
+          recordingLabel={recordingLabel}
           synthetic={preview}
           displayOptions={displayOptions}
           replayTarget={replayTarget}

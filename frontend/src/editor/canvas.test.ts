@@ -59,6 +59,52 @@ function canvasFixture(width: number, height = (width * 2) / 3) {
 }
 
 describe("freeform Canvas drawing", () => {
+  it("draws tracing backgrounds beneath traffic and geometry without changing their world transform", () => {
+    const { context, element } = canvasFixture(600);
+    const background = vi.fn((ctx: CanvasRenderingContext2D) => {
+      expect(ctx).toBe(context);
+      expect(context.setTransform).toHaveBeenLastCalledWith(40, 0, 0, 40, 0, 0);
+      ctx.fillRect(3, 3, 1, 1);
+    });
+    const underlay = vi.fn();
+    drawLayout(element, example, null, undefined, 2, undefined, {
+      background,
+      underlay,
+    });
+    expect(background.mock.invocationCallOrder[0]).toBeLessThan(
+      underlay.mock.invocationCallOrder[0]!,
+    );
+    expect(underlay.mock.invocationCallOrder[0]).toBeLessThan(
+      context.stroke.mock.invocationCallOrder[0]!,
+    );
+    expect(context.fillRect).toHaveBeenCalledWith(3, 3, 1, 1);
+  });
+  it("hides occupant names in label-free placement previews while retaining selection outlines", () => {
+    const { context, element } = canvasFixture(600);
+    const building = {
+      ...example,
+      placed_occupants: [
+        { id: "person", name: "Meeting attendee", x: 5, y: 5 },
+      ],
+    };
+    const selection = { kind: "placed_occupants" as const, id: "person" };
+    drawLayout(element, building, selection, undefined, 1, undefined, {
+      showLabels: false,
+    });
+    expect(
+      context.fillText.mock.calls.some(([text]) => text === "Meeting attendee"),
+    ).toBe(false);
+    expect(
+      context.arc.mock.calls.some(
+        ([x, y, radius]) =>
+          x === 5 && y === 5 && radius > building.agent_radius,
+      ),
+    ).toBe(true);
+    drawLayout(element, building, selection);
+    expect(
+      context.fillText.mock.calls.some(([text]) => text === "Meeting attendee"),
+    ).toBe(true);
+  });
   it("reveals small labels on selection/hover without changing geometry or overriding measurement switches", () => {
     const building = {
       ...example,

@@ -9,6 +9,8 @@ import type {
   ScenarioReplay,
 } from "../types/simulation";
 import { SimulationView } from "../simulation/SimulationView";
+import { savedRunMatches, type SavedRun } from "../simulation/savedRun";
+import { recordingIdentitySummary } from "../simulation/recordingIdentity";
 import { BuildingEditor, type BuildingEditorHandle } from "./BuildingEditor";
 import "./BuildingWorkspace.css";
 
@@ -17,6 +19,9 @@ type Mode = "edit" | "simulation";
 interface BuildingWorkspaceProps {
   building: BuildingScenario;
   onChange: (building: BuildingScenario) => void;
+  onOpenProject?: (building: BuildingScenario, run: SavedRun | null) => void;
+  projectRun?: SavedRun | null;
+  onProjectSaved?: (run: SavedRun | null) => void;
   result: SimulationResult | null;
   live?: LiveSimulation | null;
   replayTarget?: ReplayTarget | null;
@@ -42,6 +47,9 @@ interface BuildingWorkspaceProps {
 export function BuildingWorkspace({
   building,
   onChange,
+  onOpenProject,
+  projectRun,
+  onProjectSaved,
   result,
   live,
   disabled,
@@ -78,6 +86,13 @@ export function BuildingWorkspace({
   useEffect(() => {
     if (result && controlledMode === undefined) setMode("simulation");
   }, [result, controlledMode]);
+  const activeProjectRun =
+    !live &&
+    !scenarioReplay &&
+    !comparisonReplay &&
+    projectRun?.result === result
+      ? projectRun
+      : null;
 
   return (
     <section
@@ -96,6 +111,9 @@ export function BuildingWorkspace({
           editorRef={editorRef}
           building={building}
           onChange={onChange}
+          onOpenProject={onOpenProject}
+          projectRun={projectRun}
+          onProjectSaved={onProjectSaved}
           disabled={disabled}
           savedLayoutJson={savedLayoutJson}
           onSaved={onSaved}
@@ -103,7 +121,7 @@ export function BuildingWorkspace({
         />
       </div>
       <div
-        className={`workspace-view${scenarioReplay || comparisonReplay ? " has-scenario-replay" : ""}`}
+        className={`workspace-view${scenarioReplay || comparisonReplay || activeProjectRun ? " has-scenario-replay" : ""}`}
         id="workspace-simulation-panel"
         role="tabpanel"
         aria-labelledby="studio-simulation-tab"
@@ -122,17 +140,47 @@ export function BuildingWorkspace({
             </button>
           </div>
         )}
+        {activeProjectRun && (
+          <div className="scenario-replay-context" role="status">
+            <span>
+              {activeProjectRun.source === "saved_demo"
+                ? "Saved demo recording"
+                : "Recorded simulation"}
+              {" · "}
+              {savedRunMatches(activeProjectRun, building)
+                ? "matches the editor layout"
+                : "uses its original layout — the editor has changed"}
+              {" · "}
+              {recordingIdentitySummary(
+                activeProjectRun.result.recording_metadata,
+              )}
+            </span>
+          </div>
+        )}
         <SimulationView
           building={
-            comparisonReplay?.building ?? scenarioReplay?.building ?? building
+            comparisonReplay?.building ??
+            scenarioReplay?.building ??
+            activeProjectRun?.input ??
+            building
           }
           result={comparisonReplay?.result ?? scenarioReplay?.result ?? result}
+          recordingLabel={
+            activeProjectRun
+              ? activeProjectRun.source === "saved_demo"
+                ? "Saved demo recording"
+                : "Recorded simulation"
+              : undefined
+          }
           live={live}
           onLiveSpeedChange={onLiveSpeedChange}
           onCancelLive={onCancelLive}
           replayTarget={replayTarget}
           allowSyntheticPreview={
-            allowSyntheticPreview && !scenarioReplay && !comparisonReplay
+            allowSyntheticPreview &&
+            !scenarioReplay &&
+            !comparisonReplay &&
+            !activeProjectRun
           }
           active={active && mode === "simulation"}
           onOpenAnalytics={onOpenAnalytics}
