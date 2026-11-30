@@ -158,6 +158,7 @@ export function BuildingWorkspace({
           </div>
         )}
         <SimulationView
+          reportRun={activeProjectRun}
           building={
             comparisonReplay?.building ??
             scenarioReplay?.building ??

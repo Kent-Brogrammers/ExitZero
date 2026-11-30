@@ -46,10 +46,13 @@ import {
 import { RecordingExport } from "./ExportRecording";
 import { PursuitMetrics } from "./PursuitMetrics";
 import { AgentInspector, AgentPicker } from "./AgentInspector";
+import type { SavedRun } from "./savedRun";
+import { ReportExport } from "../analytics/ReportExport";
 import { agentTrail, drawAgentInspection, pickAgent } from "./agentInspection";
 import "./SimulationView.css";
 
 interface SimulationViewProps {
+  reportRun?: SavedRun | null;
   recordingLabel?: string;
   building: BuildingScenario;
   result: SimulationResult | null;
@@ -73,6 +76,7 @@ interface PlaybackProps extends SimulationViewProps {
 }
 
 function Playback({
+  reportRun,
   recordingLabel,
   building,
   replayTarget,
@@ -464,6 +468,15 @@ function Playback({
                 showAgentNumbers={showAgentNumbers}
                 onOpen={player.pause}
               />
+              <ReportExport
+                run={
+                  !synthetic && reportRun?.result === recording
+                    ? reportRun
+                    : null
+                }
+                active={active}
+                onOpen={player.pause}
+              />
             </div>
             <div className="playback-timeline">
               <label htmlFor="playback-seek">Recording timeline</label>
@@ -711,6 +724,7 @@ function Playback({
 }
 
 export function SimulationView({
+  reportRun,
   recordingLabel,
   building,
   result,
@@ -918,6 +932,7 @@ export function SimulationView({
         />
       ) : (
         <Playback
+          reportRun={reportRun}
           recordingLabel={recordingLabel}
           synthetic={preview}
           displayOptions={displayOptions}
