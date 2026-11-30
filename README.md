@@ -400,6 +400,28 @@ Optimize evaluates a bounded set of valid door/exit widenings. Compare the ranke
 
 `simulation.mock.json` is a synthetic contract-test fixture. The optional synthetic playback preview is explicitly labeled and is separate from API computations.
 
+## Export simulation reports
+
+After a finished computation, use **Simulation → Export Report** beside the playback
+controls. Preview a self-contained HTML report, optionally include the recorded
+congestion overlay, then **Download HTML** or **Print / Save PDF** using the browser's
+print dialog. The HTML embeds its floor-plan image and styles and needs no server
+to reopen. Printing exports the report, not the Studio interface.
+
+Reports use the recording's original input and final outcome, regardless of editor
+changes or timeline position. They include seed/timing, recorded scenario parameters,
+input fingerprint, and available engine identity. Incomplete runs do not acquire a
+clearance time; missing legacy fields remain unavailable. Tornado shelter counts and
+fictional pursuit catches are labeled separately. Congestion reuses the Analytics
+scale and is not a density or safety threshold. Reports retain the exploratory-model
+limitations and do not certify building safety.
+
+This first version exports one computed recording. Live/cancelled runs, synthetic
+previews, bundled demos, stress summaries, and before/after comparisons are not report
+sources. Reopen a `.exitzero` project with its computed recording to export without
+rerunning. Keep that project separately: the report is a readable summary, not a
+replacement for its full input and frames. No PDF dependency or backend change is used.
+
 ## Verify
 
 ```sh
