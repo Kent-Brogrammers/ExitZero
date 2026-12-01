@@ -9,6 +9,7 @@ import type { LayoutSaveActions } from "../templates/layouts";
 interface EditorUtilityRailProps {
   saveActions?: LayoutSaveActions;
   scenarioControls?: ReactNode;
+  layoutChecks?: ReactNode;
   disabled: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -372,6 +373,7 @@ export function EditorUtilityRail(props: EditorUtilityRailProps) {
         </StudioPopover>
       )}
       {props.scenarioControls}
+      {props.layoutChecks}
       <button
         type="button"
         className="studio-control editor-tool-button"
