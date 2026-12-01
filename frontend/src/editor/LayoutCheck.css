@@ -1,0 +1,46 @@
+.layout-check .studio-popover-panel {
+  width: min(360px, calc(100vw - 32px));
+}
+.layout-check-summary {
+  font-size: 12px;
+  color: var(--cad-text);
+  margin: 4px 0 10px;
+}
+.layout-check-note {
+  font-size: 11px;
+  color: var(--cad-muted);
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.layout-check-findings {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: min(380px, 48dvh);
+  overflow-y: auto;
+}
+.layout-check-findings li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--cad-border);
+}
+.layout-check-findings p {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 6px 0 10px;
+}
+.layout-check-severity {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--cad-warning);
+}
+.layout-check-findings [data-severity="error"] .layout-check-severity {
+  color: var(--cad-danger);
+}
+.layout-check-findings .studio-control {
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
