@@ -195,8 +195,8 @@ a separate future feature.
 
 Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) once:
 
-- **Debian:** `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev build-essential gstreamer1.0-plugins-good`
-- **Arch:** `sudo pacman -S --needed webkit2gtk-4.1 librsvg base-devel gst-plugins-good`
+- **Debian:** `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev build-essential gstreamer1.0-plugins-good gstreamer1.0-plugins-bad`
+- **Arch:** `sudo pacman -S --needed webkit2gtk-4.1 librsvg base-devel gst-plugins-good gst-plugins-bad`
 - **Windows:** Microsoft C++ Build Tools with "Desktop development with C++" (Windows 11 includes WebView2)
 - **macOS:** `xcode-select --install`
 
@@ -208,7 +208,7 @@ npm ci
 npm run desktop
 ```
 
-Projects and exports save to the Downloads folder. Layouts saved inside the desktop app are separate from those in a browser; use **File → Save Project** and **Open Project** to move work between them. To build an installer for the current system, run `npx @tauri-apps/cli@2 build` in `desktop/` after `npm run build` in `frontend/`. Installers are unsigned, so Windows and macOS will warn about them.
+Projects and exports save to the Downloads folder. Video export on Linux needs the GStreamer packages above. Layouts saved inside the desktop app are separate from those in a browser; use **File → Save Project** and **Open Project** to move work between them. To build an installer for the current system, run `npx @tauri-apps/cli@2 build` in `desktop/` after `npm run build` in `frontend/`. Installers are unsigned, so Windows and macOS will warn about them.
 
 ## Deploy on Render (one Docker web service)
 
