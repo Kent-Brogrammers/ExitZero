@@ -364,6 +364,16 @@ describe("API integration contract", () => {
     expect(fetch).toHaveBeenCalledWith("/api/health", expect.any(Object));
   });
 
+  it("uses the address supplied by the desktop host", async () => {
+    vi.stubGlobal("__EXITZERO_API_BASE_URL__", "http://127.0.0.1:4321/api");
+    respond({ status: "ok", service: "exitzero" });
+    await createApiClient().health();
+    expect(fetch).toHaveBeenCalledWith(
+      "http://127.0.0.1:4321/api/health",
+      expect.any(Object),
+    );
+  });
+
   it("rejects a health response with the wrong service", async () => {
     respond({ status: "ok", service: "another-service" });
     await expect(client.health()).rejects.toMatchObject({
