@@ -1,12 +1,16 @@
 // Release builds on Windows should not open a console behind the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::{sync::Arc, time::Duration};
+
 use axum::{
     Json, Router,
+    extract::State,
     http::{HeaderName, HeaderValue, Method, header},
     routing::post,
 };
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tokio::{sync::Mutex, task::JoinHandle};
 use tower_http::cors::CorsLayer;
 
 // Where Tauri serves the bundled page: macOS/Linux, then Windows.
@@ -20,7 +24,10 @@ const ASK_BEFORE_CLOSE: &str = r#"
 /// The web API unchanged, plus access for the desktop page's own origin.
 fn desktop_router() -> Router {
     exitzero::api::router()
-        .route("/api/desktop/confirm", post(confirm))
+        .route(
+            "/api/desktop/confirm",
+            post(confirm).with_state(OpenDialog::default()),
+        )
         .layer(
             CorsLayer::new()
                 .allow_origin(PAGE_ORIGINS.map(HeaderValue::from_static))
@@ -32,14 +39,30 @@ fn desktop_router() -> Router {
         )
 }
 
-async fn confirm(Json(message): Json<String>) -> Json<bool> {
-    let answer = rfd::AsyncMessageDialog::new()
+type OpenDialog = Arc<Mutex<Option<JoinHandle<bool>>>>;
+
+/// Answers `null` while the dialog is still open; the page then asks again.
+async fn confirm(
+    State(open): State<OpenDialog>,
+    Json(message): Json<String>,
+) -> Json<Option<bool>> {
+    let mut open = open.lock().await;
+    let dialog = open.get_or_insert_with(|| tokio::spawn(ask(message)));
+    let Ok(answer) = tokio::time::timeout(Duration::from_secs(4), dialog).await else {
+        return Json(None);
+    };
+    *open = None;
+    Json(Some(answer.unwrap_or(false)))
+}
+
+async fn ask(message: String) -> bool {
+    rfd::AsyncMessageDialog::new()
         .set_title("ExitZero")
         .set_description(message)
         .set_buttons(rfd::MessageButtons::OkCancel)
         .show()
-        .await;
-    Json(answer == rfd::MessageDialogResult::Ok)
+        .await
+        == rfd::MessageDialogResult::Ok
 }
 
 fn main() {
