@@ -1,0 +1,68 @@
+.report-export-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--cad-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--cad-panel);
+  color: var(--cad-text);
+}
+.report-export-dialog::backdrop {
+  background: #000a;
+}
+.report-export-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: start;
+}
+.report-export-heading h2 {
+  font-size: 17px;
+  font-weight: 500;
+  margin: 0 0 6px;
+}
+.report-export-heading p,
+.report-export-dialog .note {
+  color: var(--cad-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.report-heatmap-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  font-size: 12px;
+}
+.report-export-dialog iframe {
+  display: block;
+  width: 100%;
+  height: min(58dvh, 650px);
+  border: 0;
+  background: #fff;
+}
+.report-export-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+.report-export-actions .report-print {
+  background: var(--studio-primary);
+  color: var(--studio-primary-text);
+}
+.report-export-actions .report-print:hover:not(:disabled) {
+  background: var(--studio-primary-hover);
+}
+.report-export-dialog [role="alert"] {
+  color: var(--cad-warning);
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .report-export-dialog {
+    padding: 14px;
+  }
+}
