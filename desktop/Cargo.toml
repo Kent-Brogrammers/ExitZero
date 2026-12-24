@@ -1,0 +1,28 @@
+[package]
+name = "exitzero-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: the web server, Docker image, and CI must not need WebView libraries.
+[workspace]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+axum = "0.8.9"
+exitzero = { path = "../backend" }
+# Not tauri-plugin-dialog: it makes window.confirm async, so callers always read "yes".
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+tauri = "2"
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+tower-http = { version = "0.7", features = ["cors"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
+
+[features]
+# Set by the Tauri CLI when it builds installers.
+custom-protocol = ["tauri/custom-protocol"]

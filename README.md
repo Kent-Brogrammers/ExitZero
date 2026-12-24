@@ -189,6 +189,27 @@ combined population limit is 10,000 (64 in Halloween pursuit). Layouts without
 placed occupants retain the existing seeded behavior. Seating/activity states are
 a separate future feature.
 
+## Desktop app (proof of concept)
+
+`desktop/` opens the same React interface in a [Tauri](https://v2.tauri.app/) window and runs the same Rust API inside the app, on a random port only this computer can reach. It works offline and has its own Cargo workspace, so the web server, Docker image, and CI are unaffected.
+
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) once:
+
+- **Debian:** `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev build-essential gstreamer1.0-plugins-good gstreamer1.0-plugins-bad`
+- **Arch:** `sudo pacman -S --needed webkit2gtk-4.1 librsvg base-devel gst-plugins-good gst-plugins-bad`
+- **Windows:** Microsoft C++ Build Tools with "Desktop development with C++" (Windows 11 includes WebView2)
+- **macOS:** `xcode-select --install`
+
+Then, on any of them:
+
+```sh
+cd frontend
+npm ci
+npm run desktop
+```
+
+Projects and exports save to the Downloads folder. Video export on Linux needs the GStreamer packages above. Layouts saved inside the desktop app are separate from those in a browser; use **File → Save Project** and **Open Project** to move work between them. To build an installer for the current system, run `npx @tauri-apps/cli@2 build` in `desktop/` after `npm run build` in `frontend/`. Installers are unsigned, so Windows and macOS will warn about them.
+
 ## Deploy on Render (one Docker web service)
 
 Create a [Render Web Service](https://render.com/docs/docker) from this repository.

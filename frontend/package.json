@@ -10,6 +10,7 @@
     "dev": "node dev.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "node dev.mjs --preview",
+    "desktop": "npm run build && cargo run --release --manifest-path ../desktop/Cargo.toml",
     "test:startup": "node --test dev.integration.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
