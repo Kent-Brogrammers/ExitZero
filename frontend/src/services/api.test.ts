@@ -572,5 +572,41 @@ describe("API integration contract", () => {
     await expect(
       client.optimize({ building, max_candidates: 10 }),
     ).resolves.toEqual(optimization);
+
+    const original = { completed: 0, remaining_total: 1, trapped_total: 1 };
+    const comparison = {
+      original,
+      candidate: { completed: 1, remaining_total: 0, trapped_total: 0 },
+      improved: 1,
+      tied: 0,
+      worsened: 0,
+      remaining_regressions: 0,
+      trapped_regressions: 0,
+      clearance_savings: null,
+    };
+    const paired = {
+      baseline,
+      candidates: [
+        {
+          building,
+          rank: 1,
+          search: comparison,
+          metrics: {
+            ...baseline,
+            status: "completed",
+            evacuated: 2,
+            remaining: 0,
+            trapped: 0,
+            clearance_steps: 80,
+          },
+        },
+      ],
+      search: { seeds: [42], candidates_tested: 1, original },
+      validation: { seeds: [43], confirmed: true, comparison },
+    };
+    respond(paired);
+    await expect(
+      client.optimize({ building, max_candidates: 10 }),
+    ).resolves.toEqual(paired);
   });
 });

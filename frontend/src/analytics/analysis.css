@@ -95,6 +95,19 @@
 .optimization-baseline > span {
   color: var(--cad-muted);
 }
+.optimization-validation {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--cad-border);
+  border-radius: var(--radius-control);
+}
+.optimization-validation h3 {
+  margin-top: 0;
+}
+.optimization-seeds {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
 .optimization-split {
   display: grid;
   grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.5fr);

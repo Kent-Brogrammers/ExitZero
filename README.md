@@ -273,7 +273,7 @@ All bodies and property names use JSON and snake_case. Computation requests requ
 | GET    | `/api/health`      | None                                                                           | `200 {"status":"ok","service":"exitzero"}`                     |
 | POST   | `/api/simulate`    | `BuildingScenario`                                                             | `200 SimulationResult` with actual frames and traffic          |
 | POST   | `/api/stress-test` | `{building, config: {max_scenarios, block_each_exit, obstruction_candidates}}` | `200 StressTestResult` with baseline and ranked scenarios      |
-| POST   | `/api/optimize`    | `{building, max_candidates}`                                                   | `200 OptimizationResult` with baseline and strict improvements |
+| POST   | `/api/optimize`    | `{building, max_candidates}`                                                   | `200 OptimizationResult` with matched trials and a fresh check |
 
 Errors have the shape `{"error":{"code":"validation_error","message":"..."}}`. Invalid scenario semantics and failed occupant placement return `422`; JSON syntax, shape, and content-type errors preserve Axum's relevant `4xx` status with code `invalid_json`. The frontend validates successful response shapes against the shared schemas and exposes `ApiError` with `status`, `code`, and `message`; network errors use status `0`.
 
@@ -396,7 +396,7 @@ is involved.
 
 API requests use the current edited layout. Computation buttons remain disabled until it has exits, occupants, and valid geometry. Run Simulation records actual movement; Analytics shows its metrics and a world-coordinate heatmap of accumulated crowd delay. Stress Test compares independently modified layouts against its own baseline.
 
-Optimize evaluates a bounded set of valid door/exit widenings. Compare the ranked metrics and preview candidate geometry before applying a layout. Applying clears previous simulation/stress results; Run Simulation then measures the applied layout. The comparison retains the original optimization baseline. An empty candidate list means no strict improvement was found within the budget.
+Optimize evaluates valid door and exit widenings on 20 matched seeds per layout. It checks starting positions by occupant ID and reuses the original layout's runs across all candidates. The ranking rewards fewer occupants remaining, then fewer trapped, then a faster median clearance over pairs where both layouts cleared. A candidate must avoid increases in remaining or trapped occupants on every search trial. The top search candidate is compared with the original on 20 fresh seeds, and the dashboard reports both batches separately. Applying a candidate loads its geometry into the editor for further simulation.
 
 `simulation.mock.json` is a synthetic contract-test fixture. The optional synthetic playback preview is explicitly labeled and is separate from API computations.
 

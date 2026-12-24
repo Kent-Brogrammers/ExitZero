@@ -470,15 +470,49 @@ export interface OptimizeRequest {
   max_candidates: number;
 }
 
+export interface OptimizationTrialOutcomes {
+  completed: number;
+  remaining_total: number;
+  trapped_total: number;
+}
+
+export interface OptimizationTrialComparison {
+  original: OptimizationTrialOutcomes;
+  candidate: OptimizationTrialOutcomes;
+  improved: number;
+  tied: number;
+  worsened: number;
+  remaining_regressions: number;
+  trapped_regressions: number;
+  clearance_savings: {
+    pairs: number;
+    faster: number;
+    min_steps: number;
+    median_steps: number;
+    max_steps: number;
+  } | null;
+}
+
 export interface OptimizationCandidate {
   building: BuildingScenario;
   metrics: SimulationMetrics;
   rank: number;
+  search?: OptimizationTrialComparison;
 }
 
 export interface OptimizationResult {
   baseline: SimulationMetrics;
   candidates: OptimizationCandidate[];
+  search?: {
+    seeds: number[];
+    candidates_tested: number;
+    original: OptimizationTrialOutcomes;
+  };
+  validation?: {
+    seeds: number[];
+    confirmed: boolean;
+    comparison: OptimizationTrialComparison;
+  };
 }
 
 export interface HealthResponse {

@@ -260,10 +260,30 @@ async fn valid_computation_requests_return_real_results_matching_the_simulator()
                 let result: OptimizationResult = serde_json::from_value(body).unwrap();
                 assert_eq!(serde_json::to_value(&result.baseline).unwrap(), expected);
                 assert!(result.candidates.len() <= 10);
+                let search = result.search.unwrap();
+                assert_eq!(search.seeds.len(), 20);
+                assert_eq!(search.seeds[0], building.seed);
+                assert!(search.candidates_tested <= 10);
+                assert_eq!(result.validation.is_some(), !result.candidates.is_empty());
+                if let Some(validation) = result.validation {
+                    assert_eq!(validation.seeds.len(), 20);
+                    assert!(
+                        validation
+                            .seeds
+                            .iter()
+                            .all(|seed| !search.seeds.contains(seed))
+                    );
+                }
                 for candidate in result.candidates {
                     candidate.building.validate().unwrap();
                     candidate.metrics.validate().unwrap();
-                    assert!(candidate.metrics.compare_severity(&result.baseline).is_lt());
+                    let comparison = candidate.search.unwrap();
+                    assert_eq!(
+                        comparison.improved + comparison.tied + comparison.worsened,
+                        20
+                    );
+                    assert_eq!(comparison.remaining_regressions, 0);
+                    assert_eq!(comparison.trapped_regressions, 0);
                 }
             }
             _ => unreachable!(),

@@ -4,6 +4,7 @@ import type {
   BuildingScenario,
   OptimizationCandidate,
   OptimizationResult,
+  OptimizationTrialComparison,
   SimulationMetrics,
   Opening,
 } from "../types/simulation";
@@ -31,6 +32,17 @@ export function compareMetrics(
 
 export const clearanceLabel = (steps: number | null) =>
   steps === null ? "No measured clearance" : `${steps} steps`;
+
+export function trialOutcomeLabel(
+  comparison: OptimizationTrialComparison,
+): string {
+  return `${comparison.improved} improved · ${comparison.tied} tied · ${comparison.worsened} worse`;
+}
+
+export function clearanceSavingsLabel(steps: number, timeStep: number): string {
+  if (steps === 0) return "0 s change";
+  return `${(Math.abs(steps) * timeStep).toFixed(2)} s ${steps > 0 ? "faster" : "slower"}`;
+}
 
 export function openingWidthChanges(
   source: BuildingScenario,
@@ -83,7 +95,9 @@ export function applyOptimizationCandidate(
   baseline: SimulationMetrics,
   candidate: OptimizationCandidate,
 ): BuildingScenario {
-  if (compareMetrics(candidate.metrics, baseline) >= 0)
+  // Paired results already passed the backend's search objective. The
+  // configured seed's metrics can differ from the aggregate.
+  if (!candidate.search && compareMetrics(candidate.metrics, baseline) >= 0)
     throw new Error(
       "This candidate is not a strict improvement over its baseline.",
     );
