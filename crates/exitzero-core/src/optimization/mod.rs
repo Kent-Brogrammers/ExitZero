@@ -1,21 +1,41 @@
 use crate::{
     models::{
-        BuildingScenario, OptimizationCandidate, OptimizationResult, OptimizeRequest,
+        BuildingScenario, OptimizationCandidate, OptimizationResult, OptimizationSearch,
+        OptimizationTrialComparison, OptimizationValidation, OptimizeRequest, SimulationMetrics,
         SimulationResult,
     },
     simulation::{SimulationError, control},
 };
 use std::{cmp::Ordering, collections::HashMap, collections::HashSet};
 
-/// Evaluate independent door/exit widenings and return only verified improvements.
-/// A successful empty candidate list means no tested layout beat the baseline.
+mod trials;
+
+const SEARCH_TRIALS: usize = 20;
+const VALIDATION_TRIALS: usize = 20;
+
+/// Evaluate widening candidates on shared seeds, then retest the first-ranked
+/// candidate on a disjoint set. Validation does not affect the search rankings.
 pub fn optimize(request: &OptimizeRequest) -> Result<OptimizationResult, SimulationError> {
-    optimize_with(request, crate::simulation::simulate)
+    optimize_trials(
+        request,
+        SEARCH_TRIALS,
+        VALIDATION_TRIALS,
+        crate::simulation::simulate,
+    )
 }
 
-// Synthetic simulators are injected only by this module's unit tests.
+#[cfg(test)]
 fn optimize_with(
     request: &OptimizeRequest,
+    simulate: impl FnMut(&BuildingScenario) -> Result<SimulationResult, SimulationError>,
+) -> Result<OptimizationResult, SimulationError> {
+    optimize_trials(request, 1, 0, simulate)
+}
+
+fn optimize_trials(
+    request: &OptimizeRequest,
+    search_count: usize,
+    validation_count: usize,
     mut simulate: impl FnMut(&BuildingScenario) -> Result<SimulationResult, SimulationError>,
 ) -> Result<OptimizationResult, SimulationError> {
     request
@@ -23,63 +43,139 @@ fn optimize_with(
         .map_err(SimulationError::InvalidScenario)?;
     control::checkpoint()?;
     let planned = generate_candidates(request);
-    control::plan(planned.len() + 1);
-    let (baseline, baseline_positions) = {
-        let run = simulate(&request.building)?;
-        control::checkpoint()?;
-        control::evaluation_finished();
-        validate_run(&run, &request.building)?;
-        let positions = initial_positions(&run);
-        (run.metrics, positions)
-    }; // Discard playback and traffic data before evaluating candidates.
+    let candidates_tested = planned.len();
+    let search_evaluations = (candidates_tested + 1) * search_count;
+    let validation_evaluations = if planned.is_empty() {
+        0
+    } else {
+        2 * validation_count
+    };
+    control::plan(search_evaluations + validation_evaluations);
+
+    let seeds = trials::seeds(request.building.seed, search_count + validation_count);
+    let (search_seeds, validation_seeds) = seeds.split_at(search_count);
+    let original = measure_layout(&request.building, search_seeds, &mut simulate)?;
+    let baseline = original[0].metrics.clone();
+    let search = OptimizationSearch {
+        seeds: search_seeds.to_vec(),
+        candidates_tested,
+        original: trials::outcomes(original.iter().map(|trial| &trial.metrics)),
+    };
+
     let mut candidates = Vec::new();
     for building in planned {
-        control::checkpoint()?;
-        let run = simulate(&building)?;
-        control::checkpoint()?;
-        control::evaluation_finished();
-        validate_run(&run, &building)?;
-        let positions = initial_positions(&run);
-        let (Some(original), Some(modified)) = (&baseline_positions, &positions) else {
-            // Unlike StressScenarioResult, OptimizationCandidate has no description
-            // or fairness field. Do not silently return unverified comparisons.
-            return Err(SimulationError::InvalidScenario(
-                "optimization fairness UNVERIFIED: baseline and candidate must provide complete pre-movement step-zero frames; the current optimization contract cannot disclose unverified comparisons"
-                    .into(),
-            ));
-        };
-        if original != modified {
-            return Err(SimulationError::InvalidScenario(
-                "optimization initial occupant positions differ from baseline; the simulator must preserve deterministic placement across opening modifications"
-                    .into(),
-            ));
-        }
-        if run.metrics.compare_severity(&baseline) == Ordering::Less {
+        let (metrics, comparison) = compare_layout(&building, &original, &mut simulate)?;
+        if trials::is_improvement(&comparison) {
             candidates.push(OptimizationCandidate {
                 building,
-                metrics: run.metrics,
+                metrics,
                 rank: 0,
+                search: Some(comparison),
             });
         }
     }
-    // Lower severity is better. Stable sorting preserves enumeration order in ties.
-    candidates.sort_by(|a, b| a.metrics.compare_severity(&b.metrics));
+
+    // Stable sorting preserves enumeration order for candidates with equal gains.
+    let compare = |a: &OptimizationCandidate, b: &OptimizationCandidate| {
+        trials::compare_gains(a.search.as_ref().unwrap(), b.search.as_ref().unwrap())
+    };
+    candidates.sort_by(|a, b| compare(b, a));
     let mut rank = 1;
     for index in 0..candidates.len() {
-        if index > 0
-            && candidates[index]
-                .metrics
-                .compare_severity(&candidates[index - 1].metrics)
-                != Ordering::Equal
-        {
+        if index > 0 && compare(&candidates[index], &candidates[index - 1]) != Ordering::Equal {
             rank = index as u32 + 1;
         }
         candidates[index].rank = rank;
     }
+
+    let validation = match candidates.first() {
+        Some(best) if !validation_seeds.is_empty() => {
+            let original = measure_layout(&request.building, validation_seeds, &mut simulate)?;
+            let (_, comparison) = compare_layout(&best.building, &original, &mut simulate)?;
+            Some(OptimizationValidation {
+                seeds: validation_seeds.to_vec(),
+                confirmed: trials::is_improvement(&comparison),
+                comparison,
+            })
+        }
+        _ => {
+            control::set_evaluations_total(search_evaluations);
+            None
+        }
+    };
+
     Ok(OptimizationResult {
         baseline,
         candidates,
+        search: Some(search),
+        validation,
     })
+}
+
+struct Trial {
+    seed: u64,
+    metrics: SimulationMetrics,
+    positions: Option<HashMap<u32, (f64, f64)>>,
+}
+
+fn measure_trial(
+    building: &BuildingScenario,
+    simulate: &mut impl FnMut(&BuildingScenario) -> Result<SimulationResult, SimulationError>,
+) -> Result<Trial, SimulationError> {
+    control::checkpoint()?;
+    let run = simulate(building)?;
+    control::checkpoint()?;
+    control::evaluation_finished();
+    validate_run(&run, building)?;
+    let positions = initial_positions(&run);
+    // Drop playback and traffic data before the next simulation.
+    Ok(Trial {
+        seed: building.seed,
+        metrics: run.metrics,
+        positions,
+    })
+}
+
+fn measure_layout(
+    building: &BuildingScenario,
+    seeds: &[u64],
+    simulate: &mut impl FnMut(&BuildingScenario) -> Result<SimulationResult, SimulationError>,
+) -> Result<Vec<Trial>, SimulationError> {
+    let mut layout = building.clone();
+    seeds
+        .iter()
+        .map(|&seed| {
+            layout.seed = seed;
+            measure_trial(&layout, simulate)
+        })
+        .collect()
+}
+
+fn compare_layout(
+    building: &BuildingScenario,
+    original: &[Trial],
+    simulate: &mut impl FnMut(&BuildingScenario) -> Result<SimulationResult, SimulationError>,
+) -> Result<(SimulationMetrics, OptimizationTrialComparison), SimulationError> {
+    let mut layout = building.clone();
+    let mut metrics = Vec::with_capacity(original.len());
+    for baseline in original {
+        let seed = baseline.seed;
+        layout.seed = seed;
+        let candidate = measure_trial(&layout, simulate)?;
+        let (Some(original), Some(modified)) = (&baseline.positions, &candidate.positions) else {
+            return Err(SimulationError::InvalidScenario(format!(
+                "optimization fairness UNVERIFIED on seed {seed}: baseline and candidate must provide complete pre-movement step-zero frames"
+            )));
+        };
+        if original != modified {
+            return Err(SimulationError::InvalidScenario(format!(
+                "optimization initial occupant positions differ from baseline on seed {seed}; the simulator must preserve deterministic placement across opening modifications"
+            )));
+        }
+        metrics.push(candidate.metrics);
+    }
+    let comparison = trials::summarize(original.iter().map(|trial| &trial.metrics), &metrics);
+    Ok((metrics.into_iter().next().unwrap(), comparison))
 }
 
 fn generate_candidates(request: &OptimizeRequest) -> Vec<BuildingScenario> {
@@ -525,6 +621,62 @@ mod tests {
     }
 
     #[test]
+    fn search_reuses_original_seeds_and_validation_only_retests_the_batch_winner() {
+        let mut request = request();
+        request.max_candidates = 2;
+        request.building.seed = (1 << 53) - 1;
+        let mut calls = Vec::new();
+        let result = optimize_trials(&request, 4, 3, |building| {
+            let width = building.doors[0].width;
+            let index = calls.len();
+            calls.push((width, building.seed));
+            let metrics = match index {
+                4 => completed(102), // The winner loses on the configured seed.
+                5..=7 => completed(90),
+                8..=11 => completed(98),
+                15 => unfinished(1, 1), // A fresh trial exposes a regression.
+                16..=17 => completed(85),
+                _ => completed(100),
+            };
+            Ok(synthetic_run(building, metrics))
+        })
+        .unwrap();
+
+        let search = result.search.unwrap();
+        let validation = result.validation.unwrap();
+        let seeds = search.seeds.iter().chain(&validation.seeds);
+        assert_eq!(seeds.clone().collect::<HashSet<_>>().len(), 7);
+        assert!(seeds.clone().all(|seed| *seed < 1 << 53));
+        assert_eq!(search.seeds[0], request.building.seed);
+        assert_eq!(search.candidates_tested, 2);
+        for (group, width) in [1.0, 1.5, 2.0].into_iter().enumerate() {
+            let expected: Vec<_> = search.seeds.iter().map(|&seed| (width, seed)).collect();
+            assert_eq!(calls[group * 4..(group + 1) * 4], expected);
+        }
+        for (group, width) in [1.0, 1.5].into_iter().enumerate() {
+            let expected: Vec<_> = validation.seeds.iter().map(|&seed| (width, seed)).collect();
+            assert_eq!(calls[12 + group * 3..15 + group * 3], expected);
+        }
+        assert_eq!(calls.len(), 18);
+
+        let winner = &result.candidates[0];
+        let comparison = winner.search.as_ref().unwrap();
+        assert_eq!(winner.building.seed, request.building.seed);
+        assert_eq!(winner.building.doors[0].width, 1.5);
+        assert_eq!(winner.metrics.clearance_steps, Some(102));
+        assert_eq!(comparison.worsened, 1);
+        assert_eq!(
+            comparison.clearance_savings.as_ref().unwrap().median_steps,
+            10.0
+        );
+        assert!(!validation.confirmed);
+        assert_eq!(validation.comparison.remaining_regressions, 1);
+        assert_eq!(validation.comparison.trapped_regressions, 1);
+        assert_eq!(validation.comparison.candidate.completed, 2);
+        assert_eq!(validation.comparison.clearance_savings.unwrap().pairs, 2);
+    }
+
+    #[test]
     fn incomplete_outcomes_use_remaining_then_trapped_and_completion_beats_all() {
         let mut request = request();
         request.max_candidates = 6;
@@ -855,7 +1007,7 @@ mod real_integration {
     fn audit(label: &str, request: &OptimizeRequest) -> OptimizationResult {
         let original = to_value(request).unwrap();
         let baseline = simulate_checked(&request.building);
-        let result = optimize(request).unwrap();
+        let result = optimize_with(request, crate::simulation::simulate).unwrap();
         assert_eq!(
             to_value(&result.baseline).unwrap(),
             to_value(&baseline.metrics).unwrap()
@@ -1046,12 +1198,46 @@ mod real_integration {
             .unwrap();
             assert_eq!(starts.len(), budget as usize + 1);
             assert!(starts.iter().all(|start| start == &starts[0]));
-            assert_eq!(
-                to_value(&counted).unwrap(),
-                to_value(optimize(&request).unwrap()).unwrap()
-            );
             assert_eq!(counted.candidates.len(), budget as usize);
         }
+    }
+
+    #[test]
+    fn real_fresh_trials_match_independent_simulations_of_the_winner() {
+        let request = OptimizeRequest {
+            building: narrow_door(),
+            max_candidates: 2,
+        };
+        let result = optimize(&request).unwrap();
+        let search = result.search.unwrap();
+        let validation = result.validation.unwrap();
+        let best = &result.candidates[0];
+        assert_eq!(search.seeds.len(), SEARCH_TRIALS);
+        assert_eq!(validation.seeds.len(), VALIDATION_TRIALS);
+        assert!(validation.confirmed);
+        assert!(
+            validation
+                .seeds
+                .iter()
+                .all(|seed| !search.seeds.contains(seed))
+        );
+        let mut original = request.building;
+        let mut candidate = best.building.clone();
+        for seed in validation.seeds {
+            original.seed = seed;
+            candidate.seed = seed;
+            let before = simulate_checked(&original);
+            let after = simulate_checked(&candidate);
+            assert_eq!(initial_positions(&before), initial_positions(&after));
+            assert_eq!(before.metrics.status, SimulationStatus::Incomplete);
+            assert_eq!(after.metrics.status, SimulationStatus::Completed);
+        }
+        assert_eq!(validation.comparison.original.completed, 0);
+        assert_eq!(
+            validation.comparison.candidate.completed as usize,
+            VALIDATION_TRIALS
+        );
+        assert!(validation.comparison.clearance_savings.is_none());
     }
 
     #[test]

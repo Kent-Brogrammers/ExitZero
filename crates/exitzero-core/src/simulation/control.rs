@@ -99,6 +99,13 @@ pub(crate) fn evaluation_finished() {
         }
     });
 }
+pub(crate) fn set_evaluations_total(evaluations: usize) {
+    CURRENT.with(|c| {
+        if let Some(c) = c.borrow().as_ref() {
+            c.progress.lock().unwrap().evaluations_total = evaluations as u32;
+        }
+    });
+}
 pub(crate) fn step(step: u32, limit: u32) {
     CURRENT.with(|c| {
         if let Some(c) = c.borrow().as_ref() {

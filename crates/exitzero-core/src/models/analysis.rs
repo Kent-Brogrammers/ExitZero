@@ -119,13 +119,70 @@ impl OptimizeRequest {
 #[serde(deny_unknown_fields)]
 pub struct OptimizationCandidate {
     pub building: BuildingScenario,
+    /// Measured on the layout's configured seed, for reproducible playback.
     pub metrics: SimulationMetrics,
     pub rank: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<OptimizationTrialComparison>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OptimizationResult {
+    /// Measured on the layout's configured seed.
     pub baseline: SimulationMetrics,
     pub candidates: Vec<OptimizationCandidate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<OptimizationSearch>,
+    /// Fresh-seed check for the first ranked candidate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation: Option<OptimizationValidation>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptimizationTrialOutcomes {
+    pub completed: u32,
+    pub remaining_total: u32,
+    pub trapped_total: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptimizationClearanceSavings {
+    /// Both layouts cleared in these pairs. Savings are original minus candidate.
+    pub pairs: u32,
+    pub faster: u32,
+    pub min_steps: i32,
+    pub median_steps: f64,
+    pub max_steps: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptimizationTrialComparison {
+    pub original: OptimizationTrialOutcomes,
+    pub candidate: OptimizationTrialOutcomes,
+    pub improved: u32,
+    pub tied: u32,
+    pub worsened: u32,
+    pub remaining_regressions: u32,
+    pub trapped_regressions: u32,
+    pub clearance_savings: Option<OptimizationClearanceSavings>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptimizationSearch {
+    pub seeds: Vec<u64>,
+    pub candidates_tested: usize,
+    pub original: OptimizationTrialOutcomes,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptimizationValidation {
+    pub seeds: Vec<u64>,
+    pub confirmed: bool,
+    pub comparison: OptimizationTrialComparison,
 }

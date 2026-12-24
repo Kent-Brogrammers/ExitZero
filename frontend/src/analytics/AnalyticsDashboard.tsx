@@ -19,7 +19,7 @@ import {
   scenarioTitle,
   clearanceChange,
 } from "./presentation";
-import { openingChanges } from "./optimization";
+import { openingChanges, trialOutcomeLabel } from "./optimization";
 import { LayoutComparison } from "./LayoutComparison";
 import type { BaselineRecording } from "./comparison";
 
@@ -59,6 +59,7 @@ export default function AnalyticsDashboard({
   const best = optimization?.result.candidates.toSorted(
     (a, b) => a.rank - b.rank,
   )[0];
+  const optimizationValidation = optimization?.result.validation;
   const timeStep = result?.time_step_seconds ?? building?.time_step_seconds;
   return (
     <section id="analytics" aria-label="Analytics">
@@ -208,18 +209,24 @@ export default function AnalyticsDashboard({
               <p>
                 {openingChanges(optimization.source, best.building).join("; ")}
               </p>
-              <p>
-                Clearance change:{" "}
-                {clearanceChange(
-                  optimization.result.baseline.clearance_steps,
-                  best.metrics.clearance_steps,
-                  timeStep,
-                )}
-              </p>
-              <p className="note">
-                This improves the optimizer's baseline objective. Run stress
-                testing again to measure failure resilience.
-              </p>
+              {optimizationValidation ? (
+                <p>
+                  {optimizationValidation.confirmed
+                    ? "Improvement held up"
+                    : "Improvement did not hold up"}{" "}
+                  on fresh seeds ·{" "}
+                  {trialOutcomeLabel(optimizationValidation.comparison)}
+                </p>
+              ) : (
+                <p>
+                  Clearance change ·{" "}
+                  {clearanceChange(
+                    optimization.result.baseline.clearance_steps,
+                    best.metrics.clearance_steps,
+                    timeStep,
+                  )}
+                </p>
+              )}
               <button
                 onClick={() =>
                   optimizationSection.current?.scrollIntoView({
@@ -227,7 +234,9 @@ export default function AnalyticsDashboard({
                   })
                 }
               >
-                Review recommendation
+                {optimizationValidation
+                  ? "Review trial results"
+                  : "Review recommendation"}
               </button>
             </>
           ) : optimization ? (
