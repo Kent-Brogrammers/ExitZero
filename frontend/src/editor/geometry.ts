@@ -160,93 +160,167 @@ export function occupantGeometryError(
   return null;
 }
 
-/** Drafts may omit exits and occupants; simulation requests must be ready. */
-export function buildingError(
+export interface BuildingIssue {
+  message: string;
+  targets: Selection[];
+}
+const issue = (message: string, ...targets: Selection[]): BuildingIssue => ({
+  message,
+  targets,
+});
+const elementKinds = [
+  "walls",
+  "doors",
+  "exits",
+  "windows",
+  "spawn_zones",
+  "placed_occupants",
+  "obstructions",
+  "stair_areas",
+  "tornado_zones",
+] as const;
+
+function schemaTargets(value: unknown, field?: string): Selection[] {
+  if (!value || typeof value !== "object") return [];
+  for (const error of validateShape.errors ?? []) {
+    if (field && !error.instancePath.endsWith(`/${field}`)) continue;
+    const [, kind, index] = error.instancePath.split("/");
+    if (
+      !elementKinds.includes(kind as (typeof elementKinds)[number]) ||
+      !/^\d+$/.test(index ?? "")
+    )
+      continue;
+    const items = (value as Record<string, unknown>)[kind!];
+    const item: unknown = Array.isArray(items) ? items[Number(index)] : null;
+    if (
+      item &&
+      typeof item === "object" &&
+      "id" in item &&
+      typeof item.id === "string"
+    )
+      return [{ kind: kind as Selection["kind"], id: item.id }];
+  }
+  return [];
+}
+
+/** Same first-failure validation used by editing and requests, with optional object locations. */
+export function buildingIssue(
   value: unknown,
   requireReady = true,
-): string | null {
+): BuildingIssue | null {
   if (!validateShape(value)) {
     if (
       validateShape.errors?.some((error) =>
         error.instancePath.endsWith("/max_occupants"),
       )
     )
-      return "Tornado shelter maximum occupants must be a whole number between 1 and 10,000.";
+      return issue(
+        "Tornado shelter maximum occupants must be a whole number between 1 and 10,000.",
+        ...schemaTargets(value, "max_occupants"),
+      );
     if (
       validateShape.errors?.some((error) =>
         error.instancePath.endsWith("/name"),
       )
     )
-      return "Object names must be nonblank strings of at most 80 characters.";
-    return "Layout JSON does not match the continuous-geometry contract. Check required fields and numeric ranges.";
+      return issue(
+        "Object names must be nonblank strings of at most 80 characters.",
+        ...schemaTargets(value, "name"),
+      );
+    return issue(
+      "Layout JSON does not match the continuous-geometry contract. Check required fields and numeric ranges.",
+      ...schemaTargets(value),
+    );
   }
   const b = value;
   const modifierError = modifierAssignmentError(b);
-  if (modifierError) return modifierError;
+  if (modifierError) return issue(modifierError);
   if (
     requireReady &&
     (!b.exits.length || (!b.spawn_zones.length && !b.placed_occupants?.length))
   )
-    return "Add at least one exit and occupants from a spawn zone or exact placement before running a simulation.";
-  const ids = new Set<string>();
-  for (const element of [
-    ...b.walls,
-    ...b.doors,
-    ...b.exits,
-    ...(b.windows ?? []),
-    ...b.spawn_zones,
-    ...(b.placed_occupants ?? []),
-    ...b.obstructions,
-    ...(b.stair_areas ?? []),
-    ...(b.tornado_zones ?? []),
-  ]) {
-    if (ids.has(element.id)) return "Every layout element needs a unique ID.";
-    ids.add(element.id);
-  }
+    return issue(
+      "Add at least one exit and occupants from a spawn zone or exact placement before running a simulation.",
+    );
+  const ids = new Map<string, Selection>();
+  for (const kind of elementKinds)
+    for (const element of b[kind] ?? []) {
+      const selection = { kind, id: element.id };
+      const previous = ids.get(element.id);
+      if (previous)
+        return issue(
+          "Every layout element needs a unique ID.",
+          previous,
+          selection,
+        );
+      ids.set(element.id, selection);
+    }
   const inside = (p: Point) =>
     p.x >= 0 && p.y >= 0 && p.x <= b.width && p.y <= b.height;
   for (const wall of b.walls) {
     if (!inside(wall.start) || !inside(wall.end) || wallLength(wall) < 0.1)
-      return `Walls need endpoints inside the workspace and length of at least ${formatLength(0.1, 2)}.`;
+      return issue(
+        `Walls need endpoints inside the workspace and length of at least ${formatLength(0.1, 2)}.`,
+        { kind: "walls", id: wall.id },
+      );
   }
   const openings = [...b.doors, ...b.exits, ...(b.windows ?? [])];
   for (let index = 0; index < openings.length; index++) {
     const o = openings[index]!;
+    const target: Selection = {
+      kind:
+        index < b.doors.length
+          ? "doors"
+          : index < b.doors.length + b.exits.length
+            ? "exits"
+            : "windows",
+      id: o.id,
+    };
     const wall = b.walls.find((w) => w.id === o.wall_id);
     if (!wall || o.offset + o.width > wallLength(wall) + 1e-8)
-      return "Every door, exit or window must fit along an existing wall.";
-    if (
-      openings
-        .slice(0, index)
-        .some(
-          (other) =>
-            other.wall_id === o.wall_id &&
-            o.offset < other.offset + other.width - 1e-8 &&
-            other.offset < o.offset + o.width - 1e-8,
-        )
-    )
-      return "Doors, exits and windows on the same wall must not overlap.";
+      return issue(
+        "Every door, exit or window must fit along an existing wall.",
+        target,
+      );
+    const overlapping = openings
+      .slice(0, index)
+      .find(
+        (other) =>
+          other.wall_id === o.wall_id &&
+          o.offset < other.offset + other.width - 1e-8 &&
+          other.offset < o.offset + o.width - 1e-8,
+      );
+    if (overlapping)
+      return issue(
+        "Doors, exits and windows on the same wall must not overlap.",
+        ids.get(overlapping.id)!,
+        target,
+      );
   }
-  if (
-    b.windows?.some(
-      (w) =>
-        w.emergency_escape && w.emergency_escape.clear_width_metres > w.width,
-    )
-  )
-    return "A window's usable width must fit within its nominal width.";
-  if (
-    b.windows?.some(
-      (w) =>
-        w.emergency_escape &&
-        [
-          w.emergency_escape.preparation_seconds,
-          w.emergency_escape.traversal_seconds,
-        ].some((s) => Math.ceil(s / b.time_step_seconds) > 4294867295),
-    )
-  )
-    return "Window timing must fit within 32-bit simulation ticks.";
+  const wideWindow = b.windows?.find(
+    (w) =>
+      w.emergency_escape && w.emergency_escape.clear_width_metres > w.width,
+  );
+  if (wideWindow)
+    return issue(
+      "A window's usable width must fit within its nominal width.",
+      ids.get(wideWindow.id)!,
+    );
+  const slowWindow = b.windows?.find(
+    (w) =>
+      w.emergency_escape &&
+      [
+        w.emergency_escape.preparation_seconds,
+        w.emergency_escape.traversal_seconds,
+      ].some((s) => Math.ceil(s / b.time_step_seconds) > 4294867295),
+  );
+  if (slowWindow)
+    return issue(
+      "Window timing must fit within 32-bit simulation ticks.",
+      ids.get(slowWindow.id)!,
+    );
   if (b.blocked_exit_ids.some((id) => !b.exits.some((exit) => exit.id === id)))
-    return "Blocked exit IDs must reference existing exits.";
+    return issue("Blocked exit IDs must reference existing exits.");
   const events = b.opening_events ?? [];
   const seenEvents = new Set<string>();
   for (const [index, event] of events.entries()) {
@@ -257,100 +331,129 @@ export function buildingError(
       (index > 0 && events[index - 1]!.step > event.step) ||
       seenEvents.has(key)
     )
-      return "Opening events must reference existing doors or exits, in step order before the run limit, once per opening per step.";
+      return issue(
+        "Opening events must reference existing doors or exits, in step order before the run limit, once per opening per step.",
+        ...[ids.get(event.opening_id)].filter(
+          (target): target is Selection =>
+            !!target && (target.kind === "doors" || target.kind === "exits"),
+        ),
+      );
     seenEvents.add(key);
   }
-  for (const rectangle of [
-    ...b.obstructions,
-    ...b.spawn_zones,
-    ...(b.stair_areas ?? []),
-    ...(b.tornado_zones ?? []),
-  ]) {
-    if (
-      !inside(rectangle) ||
-      !inside({
-        x: rectangle.x + rectangle.width,
-        y: rectangle.y + rectangle.height,
-      })
-    )
-      return "Rectangles must fit inside the workspace.";
-  }
+  for (const kind of [
+    "obstructions",
+    "spawn_zones",
+    "stair_areas",
+    "tornado_zones",
+  ] as const)
+    for (const rectangle of b[kind] ?? []) {
+      if (
+        !inside(rectangle) ||
+        !inside({
+          x: rectangle.x + rectangle.width,
+          y: rectangle.y + rectangle.height,
+        })
+      )
+        return issue("Rectangles must fit inside the workspace.", {
+          kind,
+          id: rectangle.id,
+        });
+    }
   if (b.disaster && !inside(b.disaster.center))
-    return "Place the disaster inside the workspace.";
-  if (
-    (b.tornado_zones ?? []).some(
-      (zone) =>
-        zone.width <= 2 * b.agent_radius || zone.height <= 2 * b.agent_radius,
-    )
-  )
-    return "Tornado zones must be wider than one occupant.";
+    return issue("Place the disaster inside the workspace.");
+  const narrowShelter = b.tornado_zones?.find(
+    (zone) =>
+      zone.width <= 2 * b.agent_radius || zone.height <= 2 * b.agent_radius,
+  );
+  if (narrowShelter)
+    return issue(
+      "Tornado zones must be wider than one occupant.",
+      ids.get(narrowShelter.id)!,
+    );
   if (
     requireReady &&
     b.disaster?.kind === "tornado" &&
     !b.tornado_zones?.length
   )
-    return "Place a tornado zone before running a tornado simulation.";
+    return issue("Place a tornado zone before running a tornado simulation.");
   if (
     b.disaster?.dynamics?.enabled &&
     b.disaster.kind !== "tornado" &&
     b.disaster.dynamics.max_radius < b.disaster.radius
   )
-    return "Maximum patch radius must be at least the initial radius.";
+    return issue("Maximum patch radius must be at least the initial radius.");
   if (requireReady && b.disaster?.kind === "tornado") {
     const danger = b.disaster;
-    if (
-      (b.tornado_zones ?? []).some(
-        (zone) =>
-          Math.hypot(
-            clamp(danger.center.x, zone.x, zone.x + zone.width) -
-              danger.center.x,
-            clamp(danger.center.y, zone.y, zone.y + zone.height) -
-              danger.center.y,
-          ) <=
-          danger.radius * 1.3 + b.agent_radius,
-      )
-    )
-      return "Tornado zones must be outside the tornado exposure area.";
+    const exposedShelter = b.tornado_zones?.find(
+      (zone) =>
+        Math.hypot(
+          clamp(danger.center.x, zone.x, zone.x + zone.width) - danger.center.x,
+          clamp(danger.center.y, zone.y, zone.y + zone.height) -
+            danger.center.y,
+        ) <=
+        danger.radius * 1.3 + b.agent_radius,
+    );
+    if (exposedShelter)
+      return issue(
+        "Tornado zones must be outside the tornado exposure area.",
+        ids.get(exposedShelter.id)!,
+      );
   }
   let population = b.placed_occupants?.length ?? 0;
   for (let index = 0; index < b.spawn_zones.length; index++) {
     const zone = b.spawn_zones[index]!;
     const polygonProblem = spawnGeometryError(zone);
-    if (polygonProblem) return polygonProblem;
+    if (polygonProblem)
+      return issue(polygonProblem, { kind: "spawn_zones", id: zone.id });
     if (
       zone.width < 2 * b.agent_radius ||
       zone.height < 2 * b.agent_radius ||
       zone.count * Math.PI * b.agent_radius ** 2 > spawnArea(zone)
     )
-      return "Spawn zones need enough area and width for the configured occupant discs.";
+      return issue(
+        "Spawn zones need enough area and width for the configured occupant discs.",
+        { kind: "spawn_zones", id: zone.id },
+      );
     if (
       b.spawn_zones
         .slice(0, index)
         .some((other) => spawnZonesOverlap(zone, other))
     )
-      return "Spawn zones cannot overlap other spawn zones.";
+      return issue("Spawn zones cannot overlap other spawn zones.", {
+        kind: "spawn_zones",
+        id: zone.id,
+      });
     population += zone.count;
   }
-  if (population > 10000) return "Total population must not exceed 10,000.";
+  if (population > 10000)
+    return issue("Total population must not exceed 10,000.");
   if (b.pursuit) {
     const p = b.pursuit;
     if (!inside(p.stalker_start))
-      return "Place the stalker start inside the workspace.";
+      return issue("Place the stalker start inside the workspace.");
     if (b.disaster || population > 64)
-      return "Halloween pursuit supports up to 64 survivors without a simultaneous disaster.";
+      return issue(
+        "Halloween pursuit supports up to 64 survivors without a simultaneous disaster.",
+      );
     if (
       p.capture_radius < b.agent_radius * 2 ||
       p.capture_radius > b.agent_radius * 2 + 1 ||
       p.avoidance_radius < p.capture_radius
     )
-      return "Pursuit capture range must fit the agents' bodies, and avoidance range must be at least capture range.";
+      return issue(
+        "Pursuit capture range must fit the agents' bodies, and avoidance range must be at least capture range.",
+      );
   }
   const bodies = new Map<string, Point[]>();
   const diameter = b.agent_radius * 2;
   const segments = b.placed_occupants?.length ? occupantWallSegments(b) : [];
   for (const person of b.placed_occupants ?? []) {
     const geometryProblem = occupantGeometryError(b, person, segments);
-    if (geometryProblem) return geometryProblem;
+    if (geometryProblem)
+      return issue(geometryProblem, {
+        kind: "placed_occupants",
+        id: person.id,
+      });
     const x = Math.floor(person.x / diameter),
       y = Math.floor(person.y / diameter);
     for (let dx = -1; dx <= 1; dx++)
@@ -360,11 +463,22 @@ export function buildingError(
             .get(`${x + dx},${y + dy}`)
             ?.some((other) => distance(person, other) < diameter)
         )
-          return "Placed occupants must not overlap each other.";
+          return issue("Placed occupants must not overlap each other.", {
+            kind: "placed_occupants",
+            id: person.id,
+          });
     const key = `${x},${y}`;
     bodies.set(key, [...(bodies.get(key) ?? []), person]);
   }
   return null;
+}
+
+/** Drafts may omit exits and occupants; simulation requests must be ready. */
+export function buildingError(
+  value: unknown,
+  requireReady = true,
+): string | null {
+  return buildingIssue(value, requireReady)?.message ?? null;
 }
 
 export function removeElement(

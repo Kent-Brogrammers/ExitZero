@@ -60,6 +60,7 @@ import { WindowProperties } from "./WindowProperties";
 import { objectName, nextObjectName, renameObject } from "./names";
 import { EditorHistoryControls, EditorUtilityRail } from "./EditorUtilityRail";
 import { EditorDrawingRail } from "./EditorDrawingRail";
+import { LayoutCheck } from "./LayoutCheck";
 import {
   FloorPlanImageDialog,
   type FloorPlanImageSource,
@@ -711,9 +712,13 @@ export function BuildingEditor({
     previousView.world.width === building.width &&
     previousView.world.height === building.height;
   function focusSelection() {
+    if (!canFocusSelection || panGesture.current) return;
+    focusItems(selections);
+  }
+  function focusItems(items: Selection[]) {
     const element = canvas.current;
-    if (!canFocusSelection || !element || panGesture.current) return;
-    const bounds = selectionBounds(building, selections, true);
+    if (!element) return;
+    const bounds = selectionBounds(building, items, true);
     if (!bounds) return;
     const rect = element.getBoundingClientRect();
     const inspector = propertiesOpen
@@ -746,6 +751,24 @@ export function BuildingEditor({
     setCamera(next);
     setCursor(null);
     element.focus({ preventScroll: true });
+  }
+  function locateFinding(items: Selection[]) {
+    if (
+      disabled ||
+      gesture ||
+      panning ||
+      panGesture.current ||
+      spawnPolygon.length
+    )
+      return;
+    const existing = items.filter((item) =>
+      (building[item.kind] ?? []).some((element) => element.id === item.id),
+    );
+    if (!existing.length) return;
+    setTool("select");
+    setPanMode(false);
+    setSelections(existing);
+    focusItems(existing);
   }
   function restorePreviousView() {
     const element = canvas.current;
@@ -2072,6 +2095,15 @@ export function BuildingEditor({
         <div className="editor-workspace">
           <div className="editor-commandbar">
             <EditorUtilityRail
+              layoutChecks={
+                <LayoutCheck
+                  building={building}
+                  disabled={
+                    disabled || !!gesture || panning || !!spawnPolygon.length
+                  }
+                  onLocate={locateFinding}
+                />
+              }
               scenarioControls={
                 <DisasterControls
                   building={building}
