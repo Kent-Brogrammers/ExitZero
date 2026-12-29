@@ -191,7 +191,7 @@ a separate future feature.
 
 ## Desktop app (proof of concept)
 
-`desktop/` opens the same React interface in a [Tauri](https://v2.tauri.app/) window and runs the same Rust API inside the app, on a random port only this computer can reach. It works offline and has its own Cargo workspace, so the web server, Docker image, and CI are unaffected.
+`desktop/` opens the same React interface in a [Tauri](https://v2.tauri.app/) window and runs the same Rust API inside the app, on a random port only this computer can reach. It works offline and has its own Cargo workspace, so the web server and Docker image are unaffected.
 
 Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) once:
 
@@ -208,7 +208,9 @@ npm ci
 npm run desktop
 ```
 
-Projects and exports save to the Downloads folder. Video export on Linux needs the GStreamer packages above. Layouts saved inside the desktop app are separate from those in a browser; use **File → Save Project** and **Open Project** to move work between them. To build an installer for the current system, run `npx @tauri-apps/cli@2 build` in `desktop/` after `npm run build` in `frontend/`. Installers are unsigned, so Windows and macOS will warn about them.
+Projects and exports save to the Downloads folder. Video export on Linux needs the GStreamer packages above. Layouts saved inside the desktop app are separate from those in a browser; use **File → Save Project** and **Open Project** to move work between them. To build an installer for the current system, run `npx @tauri-apps/cli@2 build` in `desktop/` after `npm run build` in `frontend/`. Installers are not signed by a registered developer, so Windows and macOS will warn about them.
+
+The **ExitZero Desktop** GitHub workflow builds installers for Linux (`.deb`, `.AppImage`), Windows (`.exe`), and macOS (`.dmg`, Apple silicon and Intel). Sign in to GitHub, open a finished run under **Actions**, and download one from **Artifacts**; they are kept for 14 days. On macOS, allow the first launch under **System Settings → Privacy & Security → Open Anyway**.
 
 ## Deploy on Render (one Docker web service)
 

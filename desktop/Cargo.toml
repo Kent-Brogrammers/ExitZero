@@ -4,18 +4,18 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Its own workspace: the web server, Docker image, and CI must not need WebView libraries.
+# Its own workspace: the web server, its Docker image, and its CI must not need WebView libraries.
 [workspace]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 axum = "0.8.9"
 exitzero = { path = "../backend" }
 # Not tauri-plugin-dialog: it makes window.confirm async, so callers always read "yes".
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
-tauri = "2"
+tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
 tower-http = { version = "0.7", features = ["cors"] }
 
