@@ -274,12 +274,41 @@ fn blocked_house_rooms_cannot_escape_when_their_windows_are_disabled() {
 fn pursuit_live_frames_match_recording_and_cancel_releases_engine() {
     let mut building = house();
     building.max_steps = 12;
+    building.spawn_zones.clear();
+    building.placed_occupants = serde_json::from_value(serde_json::json!([
+        {"id":"known", "x":4.5, "y":15.3}
+    ]))
+    .unwrap();
     let mut observed = Vec::new();
     let result = simulate_live(&building, &mut |f| {
         observed.push(serde_json::to_value(f).unwrap());
         true
     })
     .unwrap();
+    result.validate().unwrap();
+    let initial = &result.frames[0];
+    assert_eq!(initial.step, 0);
+    assert_eq!(initial.agents.len(), 1);
+    assert_eq!(
+        (
+            initial.agents[0].id,
+            initial.agents[0].x,
+            initial.agents[0].y
+        ),
+        (0, 4.5, 15.3)
+    );
+    let pursuit = initial.pursuit.as_ref().unwrap();
+    let start = building.pursuit.as_ref().unwrap().stalker_start;
+    assert_eq!((pursuit.stalker.x, pursuit.stalker.y), (start.x, start.y));
+    assert!(pursuit.caught.is_empty());
+    assert_eq!(pursuit.escaped, 0);
+    assert!(
+        result
+            .frames
+            .iter()
+            .skip(1)
+            .any(|f| f.agents.iter().any(|a| (a.x, a.y) != (4.5, 15.3)))
+    );
     assert_eq!(
         observed,
         serde_json::to_value(&result.frames)
