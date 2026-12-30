@@ -71,6 +71,12 @@ async fn explicit_stop_cancels_live_work_even_when_the_reader_is_not_draining() 
 #[tokio::test]
 async fn live_route_delivers_frames_before_the_final_recording() {
     let mut building: BuildingScenario = serde_json::from_value(building()).unwrap();
+    building.spawn_zones.clear();
+    building.placed_occupants = serde_json::from_value(json!([
+        {"id":"known-a", "x":5.0, "y":5.0},
+        {"id":"known-b", "x":6.0, "y":5.0}
+    ]))
+    .unwrap();
     building.max_steps = 2;
     building.time_step_seconds = 0.01;
     building.agent_modifiers =
@@ -115,9 +121,25 @@ async fn live_route_delivers_frames_before_the_final_recording() {
     );
     assert_eq!(events[1]["frame"]["step"], 0);
     assert_eq!(events[2]["frame"]["step"], 2);
+    let initial = events[1]["frame"]["agents"].as_array().unwrap();
+    assert_eq!(initial.len(), 2);
+    for (agent, (id, x, y)) in initial.iter().zip([(0, 5.0, 5.0), (1, 6.0, 5.0)]) {
+        assert_eq!(
+            (
+                agent["id"].as_u64().unwrap(),
+                agent["x"].as_f64().unwrap(),
+                agent["y"].as_f64().unwrap()
+            ),
+            (id, x, y)
+        );
+    }
     let result: SimulationResult =
         serde_json::from_value(events.last().unwrap()["result"].clone()).unwrap();
     result.validate().unwrap();
+    assert_eq!(
+        events[1]["frame"],
+        serde_json::to_value(&result.frames[0]).unwrap()
+    );
     assert_eq!(
         events[0]["agent_modifiers"],
         serde_json::to_value(&result.agent_modifiers).unwrap()
