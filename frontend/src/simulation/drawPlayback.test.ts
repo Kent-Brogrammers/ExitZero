@@ -348,7 +348,9 @@ describe("playback Canvas", () => {
       Math.PI * 2,
     );
     expect(context.arc).toHaveBeenCalledTimes(2);
-    expect(context.restore).toHaveBeenCalledOnce();
+    expect(context.restore).toHaveBeenCalledTimes(
+      context.save.mock.calls.length,
+    );
   });
 
   it("keeps occupant and layout coordinates aligned after Canvas resizing", () => {

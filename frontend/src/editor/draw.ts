@@ -90,6 +90,28 @@ export function drawLayout(
     ratio,
   );
   const px = ratio / scale;
+  // Labels use screen pixels: WebKitGTK garbles spacing for sub-pixel fonts scaled up.
+  const fillLabel = (
+    size: number,
+    text: string,
+    left: number,
+    baseline: number,
+    maxWidth?: number,
+  ) => {
+    ctx.save();
+    ctx.setTransform(
+      ratio,
+      0,
+      0,
+      ratio,
+      x + left * scale,
+      y + baseline * scale,
+    );
+    ctx.font = `${size}px system-ui`;
+    if (maxWidth === undefined) ctx.fillText(text, 0, 0);
+    else ctx.fillText(text, 0, 0, maxWidth / px);
+    ctx.restore();
+  };
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = palette.background;
@@ -120,8 +142,8 @@ export function drawLayout(
     );
     if (options?.showLabels !== false) {
       ctx.fillStyle = palette.wall;
-      ctx.font = `${11 * px}px system-ui`;
-      ctx.fillText(
+      fillLabel(
+        11,
         "Stalker start",
         building.pursuit.stalker_start.x + 14 * px,
         building.pursuit.stalker_start.y,
@@ -255,8 +277,8 @@ export function drawLayout(
         (rectangle.width / px >= 96 && rectangle.height / px >= 30))
     ) {
       ctx.fillStyle = spawn ? palette.wall : palette.obstacleText;
-      ctx.font = `${12 * px}px system-ui`;
-      ctx.fillText(
+      fillLabel(
+        12,
         spawn
           ? `${rectangle.count} ${rectangle.count === 1 ? "occupant" : "occupants"}`
           : shelter
@@ -298,8 +320,8 @@ export function drawLayout(
     const first = areas[0];
     if (first && options?.showLabels !== false) {
       ctx.fillStyle = palette.wall;
-      ctx.font = `${12 * px}px system-ui`;
-      ctx.fillText(
+      fillLabel(
+        12,
         kind === "fire" ? "FIRE" : kind === "gas_leak" ? "GAS LEAK" : "TORNADO",
         first.center.x + 5 * px,
         first.center.y - 5 * px,
@@ -332,9 +354,9 @@ export function drawLayout(
         );
         ctx.stroke();
         if (options?.showLabels !== false) {
-          ctx.font = `${11 * px}px system-ui`;
           ctx.fillStyle = palette.wall;
-          ctx.fillText(
+          fillLabel(
+            11,
             occupant.name ?? `Occupant ${index + 1}`,
             occupant.x + building.agent_radius + 6 * px,
             occupant.y - 6 * px,
@@ -522,14 +544,14 @@ export function drawLayout(
       ctx.stroke();
     }
   }
-  ctx.font = `${11 * px}px system-ui`;
+  ctx.font = "11px system-ui";
   const openingAnnotations =
     options?.showLabels === false && !options.measurements
       ? []
       : openingLabels(
           building,
           px,
-          (text) => ctx.measureText?.(text).width ?? text.length * 6 * px,
+          (text) => (ctx.measureText?.(text).width ?? text.length * 6) * px,
           options?.windowStates,
           options?.measurements || options?.declutterLabels
             ? {
@@ -560,7 +582,7 @@ export function drawLayout(
         : building.exits.some((o) => o.id === label.id)
           ? palette.exit
           : palette.door;
-    ctx.fillText(label.text, label.x, label.y);
+    fillLabel(11, label.text, label.x, label.y);
   }
   if (options?.measurements?.walls) {
     ctx.fillStyle = palette.wall;
@@ -581,10 +603,10 @@ export function drawLayout(
           }
         : building,
       px,
-      (text) => ctx.measureText(text).width,
+      (text) => ctx.measureText(text).width * px,
       openingAnnotations,
     ))
-      ctx.fillText(label.text, label.x, label.y);
+      fillLabel(11, label.text, label.x, label.y);
   }
   if (single?.kind === "walls") {
     const wall = building.walls.find((v) => v.id === single.id);
@@ -687,8 +709,8 @@ export function drawLayout(
   }
   if (options?.showDimensions !== false) {
     ctx.fillStyle = palette.muted;
-    ctx.font = `${12 * px}px system-ui`;
-    ctx.fillText(
+    fillLabel(
+      12,
       formatDimensions(building.width, building.height),
       12 * px,
       20 * px,

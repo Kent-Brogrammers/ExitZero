@@ -8,3 +8,4 @@ coverage/
 *.log
 /frontend/work/npm-cache/
 resources/
+/desktop/gen/

@@ -2315,7 +2315,8 @@ export function BuildingEditor({
               ref={projectFiles.input}
               hidden
               type="file"
-              accept=".exitzero,application/json"
+              // No MIME type: WebKitGTK would then ignore the extension and hide projects.
+              accept=".exitzero"
               aria-label="Open ExitZero project"
               disabled={disabled || projectFiles.busy}
               onChange={(event) =>

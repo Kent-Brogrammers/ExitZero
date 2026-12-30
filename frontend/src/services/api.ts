@@ -432,9 +432,16 @@ function validWindowStates(frame: AnimationFrame): boolean {
   });
 }
 
+declare global {
+  // The desktop host sets this before the page loads; its API port is random.
+  var __EXITZERO_API_BASE_URL__: string | undefined;
+}
+
 // Default uses Vite's /api proxy. A direct backend URL is also supported.
 export function createApiClient(
-  baseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api",
+  baseUrl: string = globalThis.__EXITZERO_API_BASE_URL__ ??
+    import.meta.env.VITE_API_BASE_URL ??
+    "/api",
 ) {
   async function request<T>(
     path: string,

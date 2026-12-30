@@ -63,7 +63,7 @@ describe("freeform Canvas drawing", () => {
     const { context, element } = canvasFixture(600);
     const background = vi.fn((ctx: CanvasRenderingContext2D) => {
       expect(ctx).toBe(context);
-      expect(context.setTransform).toHaveBeenLastCalledWith(40, 0, 0, 40, 0, 0);
+      expect(context.setTransform).toHaveBeenCalledWith(40, 0, 0, 40, 0, 0);
       ctx.fillRect(3, 3, 1, 1);
     });
     const underlay = vi.fn();
@@ -353,7 +353,7 @@ describe("freeform Canvas drawing", () => {
         );
         expect(context.font).toBe("500 12px system-ui");
         expect(context.fillText.mock.calls.at(-1)?.[0]).toBe("16.4 ft");
-        expect(context.setTransform).toHaveBeenLastCalledWith(
+        expect(context.setTransform).toHaveBeenCalledWith(
           ratio,
           0,
           0,
@@ -539,7 +539,7 @@ describe("freeform Canvas drawing", () => {
     drawLayout(element, example, { kind: "walls", id: "angled" }, undefined, 2);
     expect([canvas.width, canvas.height]).toEqual([720, 480]);
     expect(context.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 0, 0);
-    expect(context.setTransform).toHaveBeenLastCalledWith(24, 0, 0, 24, 0, 0);
+    expect(context.setTransform).toHaveBeenCalledWith(24, 0, 0, 24, 0, 0);
     expect(context.moveTo).toHaveBeenCalledWith(6.5, 11);
     expect(context.lineTo).toHaveBeenCalledWith(11, 15.5);
     expect(context.arc).toHaveBeenCalledWith(
@@ -551,10 +551,20 @@ describe("freeform Canvas drawing", () => {
     );
     expect(context.fillText).toHaveBeenCalledWith(
       "18 occupants",
-      expect.closeTo(5 + 6 / 12, 10),
-      expect.closeTo(5 + 17 / 12, 10),
-      expect.closeTo(5 - 8 / 12, 10),
+      0,
+      0,
+      expect.closeTo(5 * 12 - 8, 10),
     );
+    // Labels are drawn in screen pixels at their plan position, never as sub-pixel fonts.
+    expect(context.setTransform).toHaveBeenCalledWith(
+      2,
+      0,
+      0,
+      2,
+      expect.closeTo(24 * 5 + 2 * 6, 10),
+      expect.closeTo(24 * 5 + 2 * 17, 10),
+    );
+    expect(context.font).toMatch(/^1[12]px /);
   });
 
   it("redraws at resized display dimensions with the current building", () => {
@@ -565,7 +575,7 @@ describe("freeform Canvas drawing", () => {
     changed.walls[5]!.end = { x: 12.25, y: 16.5 };
     drawLayout(element, changed, null, undefined, 2);
     expect([canvas.width, canvas.height]).toEqual([1080, 720]);
-    expect(context.setTransform).toHaveBeenLastCalledWith(36, 0, 0, 36, 0, 0);
+    expect(context.setTransform).toHaveBeenCalledWith(36, 0, 0, 36, 0, 0);
     expect(context.lineTo).toHaveBeenCalledWith(12.25, 16.5);
     expect(example.walls[5]!.end).toEqual({ x: 11, y: 15.5 });
   });
@@ -600,7 +610,7 @@ describe("freeform Canvas drawing", () => {
   it("preserves world geometry when the workspace is letterboxed", () => {
     const { context, element } = canvasFixture(600, 400);
     drawLayout(element, { ...example, width: 20, height: 40 }, null);
-    expect(context.setTransform).toHaveBeenLastCalledWith(10, 0, 0, 10, 200, 0);
+    expect(context.setTransform).toHaveBeenCalledWith(10, 0, 0, 10, 200, 0);
   });
 
   it("draws openings at their declared positions along the wall", () => {
@@ -872,7 +882,7 @@ it.each([1, 2])(
         [0, 0, 600 * ratio, 400 * ratio],
         [0, 0, 30, 20],
       ]);
-      expect(context.setTransform).toHaveBeenLastCalledWith(
+      expect(context.setTransform).toHaveBeenCalledWith(
         20 * ratio,
         0,
         0,
