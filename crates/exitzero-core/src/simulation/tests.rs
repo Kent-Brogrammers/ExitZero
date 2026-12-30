@@ -61,6 +61,100 @@ fn room() -> BuildingScenario {
 }
 
 #[test]
+fn mixed_population_step_zero_is_complete_actual_and_retained_when_sampled() {
+    let mut scenario = room();
+    scenario.placed_occupants = serde_json::from_value(serde_json::json!([
+        {"id":"exact", "x":5.0, "y":0.4}
+    ]))
+    .unwrap();
+    scenario.spawn_zones = vec![SpawnZone {
+        x: 2.0,
+        y: 3.0,
+        width: 6.0,
+        height: 3.0,
+        count: 2,
+        ..pinned_zone("area", 5.0, 5.0)
+    }];
+    // Three occupants force stride > 1 without a large/slow crowd fixture.
+    scenario.max_steps = 100_000;
+    let result = simulate(&scenario).unwrap();
+    result.validate().unwrap();
+    assert!(
+        result
+            .recording_metadata
+            .as_ref()
+            .unwrap()
+            .frame_stride_steps
+            > 1
+    );
+    let starts = initial_positions(&result);
+    assert_eq!(starts.keys().copied().collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert_eq!(result.frames[0].agents.len(), 3);
+    assert_eq!(starts[&0], (5.0, 0.4));
+    for id in [1, 2] {
+        let (x, y) = starts[&id];
+        assert!((2.2..=7.8).contains(&x) && (3.2..=5.8).contains(&y));
+    }
+    let geometry = Geometry::new(&scenario);
+    for (id, &(x, y)) in &starts {
+        assert!(geometry.can_stand_at(Point { x, y }));
+        for (_, &(other_x, other_y)) in starts.range((id + 1)..) {
+            assert!((x - other_x).hypot(y - other_y) >= 2.0 * scenario.agent_radius);
+        }
+    }
+    assert_eq!(starts, initial_positions(&simulate(&scenario).unwrap()));
+    assert!(
+        result
+            .frames
+            .windows(2)
+            .all(|pair| pair[0].step < pair[1].step)
+    );
+    assert_eq!(
+        result.frames.last().unwrap().step,
+        result.metrics.clearance_steps.unwrap()
+    );
+    assert!(result.frames.last().unwrap().agents.is_empty());
+}
+
+#[test]
+fn step_zero_survives_immediate_termination_and_one_tick_limit() {
+    use crate::models::TerminationReason;
+    let mut scenario = room();
+    let expected = BTreeMap::from([(0, (1.0, 1.0)), (1, (9.0, 1.0))]);
+    // A body-narrow opening has no route from initialization. Disable discovery
+    // so no new observation legitimately keeps the run active for another tick.
+    scenario.exits[0].width = 0.3;
+    scenario.awareness.sight_range_metres = 0.0;
+    scenario.awareness.communication_range_metres = 0.0;
+    let result = simulate(&scenario).unwrap();
+    result.validate().unwrap();
+    assert_eq!(initial_positions(&result), expected);
+    assert_eq!(result.frames.len(), 1);
+    assert!(matches!(
+        result.termination_reason,
+        Some(TerminationReason::NoActiveRoutes)
+    ));
+    assert_eq!(result.metrics.evacuated, 0);
+    assert_eq!(result.metrics.trapped + result.metrics.remaining, 2);
+    assert_eq!(result.metrics.clearance_steps, None);
+
+    scenario = room();
+    scenario.max_steps = 1;
+    let result = simulate(&scenario).unwrap();
+    result.validate().unwrap();
+    assert_eq!(initial_positions(&result), expected);
+    assert_eq!(
+        result.frames.iter().map(|f| f.step).collect::<Vec<_>>(),
+        vec![0, 1]
+    );
+    assert!(matches!(
+        result.termination_reason,
+        Some(TerminationReason::StepLimit)
+    ));
+    assert_ne!(result.frames[0].agents[0].y, result.frames[1].agents[0].y);
+}
+
+#[test]
 fn recordings_report_the_actual_termination_branch() {
     use crate::models::TerminationReason;
     let mut scenario = room();
@@ -1487,6 +1581,11 @@ fn starting_near_an_exit_still_accelerates_gradually() {
     scenario.spawn_zones = vec![pinned_zone("near_exit", 5.0, 0.4)];
     let result = simulate(&scenario).unwrap();
     assert_eq!(result.metrics.status, SimulationStatus::Completed);
+    assert_eq!(
+        initial_positions(&result),
+        BTreeMap::from([(0, (5.0, 0.4))])
+    );
+    assert!(result.frames.last().unwrap().agents.is_empty());
     let first = &result.frames[1].agents[0];
     assert!(
         (first.x - 5.0).hypot(first.y - 0.4)

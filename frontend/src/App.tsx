@@ -761,7 +761,13 @@ export default function App() {
           result: optimized,
           applied: null,
         });
-        setMessage(`${optimized.candidates.length} layout improvements found.`);
+        setMessage(
+          optimized.validation
+            ? optimized.validation.confirmed
+              ? "The top candidate improved on fresh seeds."
+              : "The top candidate did not improve on fresh seeds."
+            : `${optimized.candidates.length} layout improvements found.`,
+        );
       }
     } catch (error) {
       setMessage(

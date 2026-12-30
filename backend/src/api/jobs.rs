@@ -114,8 +114,18 @@ impl JobRequest {
             }
             Self::Optimize { request } => {
                 let result = crate::optimization::optimize(request)?;
-                let reusable = completed(&result.baseline)
-                    && result.candidates.iter().all(|s| completed(&s.metrics));
+                let reusable = result.search.as_ref().is_some_and(|search| {
+                    search.original.completed as usize == search.seeds.len()
+                        && result.candidates.iter().all(|candidate| {
+                            candidate.search.as_ref().is_some_and(|comparison| {
+                                comparison.candidate.completed as usize == search.seeds.len()
+                            })
+                        })
+                }) && result.validation.as_ref().is_none_or(|validation| {
+                    let count = validation.seeds.len();
+                    validation.comparison.original.completed as usize == count
+                        && validation.comparison.candidate.completed as usize == count
+                });
                 (serde_json::to_string(&result).unwrap(), reusable)
             }
             Self::Replay {

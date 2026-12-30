@@ -71,6 +71,12 @@ async fn explicit_stop_cancels_live_work_even_when_the_reader_is_not_draining() 
 #[tokio::test]
 async fn live_route_delivers_frames_before_the_final_recording() {
     let mut building: BuildingScenario = serde_json::from_value(building()).unwrap();
+    building.spawn_zones.clear();
+    building.placed_occupants = serde_json::from_value(json!([
+        {"id":"known-a", "x":5.0, "y":5.0},
+        {"id":"known-b", "x":6.0, "y":5.0}
+    ]))
+    .unwrap();
     building.max_steps = 2;
     building.time_step_seconds = 0.01;
     building.agent_modifiers =
@@ -115,9 +121,25 @@ async fn live_route_delivers_frames_before_the_final_recording() {
     );
     assert_eq!(events[1]["frame"]["step"], 0);
     assert_eq!(events[2]["frame"]["step"], 2);
+    let initial = events[1]["frame"]["agents"].as_array().unwrap();
+    assert_eq!(initial.len(), 2);
+    for (agent, (id, x, y)) in initial.iter().zip([(0, 5.0, 5.0), (1, 6.0, 5.0)]) {
+        assert_eq!(
+            (
+                agent["id"].as_u64().unwrap(),
+                agent["x"].as_f64().unwrap(),
+                agent["y"].as_f64().unwrap()
+            ),
+            (id, x, y)
+        );
+    }
     let result: SimulationResult =
         serde_json::from_value(events.last().unwrap()["result"].clone()).unwrap();
     result.validate().unwrap();
+    assert_eq!(
+        events[1]["frame"],
+        serde_json::to_value(&result.frames[0]).unwrap()
+    );
     assert_eq!(
         events[0]["agent_modifiers"],
         serde_json::to_value(&result.agent_modifiers).unwrap()
@@ -260,10 +282,30 @@ async fn valid_computation_requests_return_real_results_matching_the_simulator()
                 let result: OptimizationResult = serde_json::from_value(body).unwrap();
                 assert_eq!(serde_json::to_value(&result.baseline).unwrap(), expected);
                 assert!(result.candidates.len() <= 10);
+                let search = result.search.unwrap();
+                assert_eq!(search.seeds.len(), 20);
+                assert_eq!(search.seeds[0], building.seed);
+                assert!(search.candidates_tested <= 10);
+                assert_eq!(result.validation.is_some(), !result.candidates.is_empty());
+                if let Some(validation) = result.validation {
+                    assert_eq!(validation.seeds.len(), 20);
+                    assert!(
+                        validation
+                            .seeds
+                            .iter()
+                            .all(|seed| !search.seeds.contains(seed))
+                    );
+                }
                 for candidate in result.candidates {
                     candidate.building.validate().unwrap();
                     candidate.metrics.validate().unwrap();
-                    assert!(candidate.metrics.compare_severity(&result.baseline).is_lt());
+                    let comparison = candidate.search.unwrap();
+                    assert_eq!(
+                        comparison.improved + comparison.tied + comparison.worsened,
+                        20
+                    );
+                    assert_eq!(comparison.remaining_regressions, 0);
+                    assert_eq!(comparison.trapped_regressions, 0);
                 }
             }
             _ => unreachable!(),

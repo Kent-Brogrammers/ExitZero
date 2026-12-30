@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import example from "../../../shared/examples/building.json";
 import type {
   OptimizationCandidate,
+  OptimizationTrialComparison,
   SimulationMetrics,
   BuildingScenario,
 } from "../types/simulation";
@@ -67,6 +68,82 @@ describe("real-result optimization presentation and application", () => {
     expect(html).toContain("Candidate layout preview, rank 1");
     expect(html).toContain("Apply candidate");
     expect(evaluation).toEqual(before);
+  });
+
+  it("shows the fresh-seed regression separately from the search improvement", () => {
+    const search: OptimizationTrialComparison = {
+      original: { completed: 3, remaining_total: 0, trapped_total: 0 },
+      candidate: { completed: 3, remaining_total: 0, trapped_total: 0 },
+      improved: 2,
+      tied: 0,
+      worsened: 1,
+      remaining_regressions: 0,
+      trapped_regressions: 0,
+      clearance_savings: {
+        pairs: 3,
+        faster: 2,
+        min_steps: -7,
+        median_steps: 8,
+        max_steps: 10,
+      },
+    };
+    const top = { ...candidate(130), search };
+    const html = renderToStaticMarkup(
+      <OptimizationComparison
+        evaluation={{
+          source: example,
+          result: {
+            baseline,
+            candidates: [top],
+            search: {
+              seeds: [42, 11, 12],
+              candidates_tested: 1,
+              original: search.original,
+            },
+            validation: {
+              seeds: [21, 31],
+              confirmed: false,
+              comparison: {
+                ...search,
+                original: {
+                  completed: 2,
+                  remaining_total: 0,
+                  trapped_total: 0,
+                },
+                candidate: {
+                  completed: 1,
+                  remaining_total: 2,
+                  trapped_total: 1,
+                },
+                improved: 1,
+                worsened: 1,
+                remaining_regressions: 1,
+                trapped_regressions: 1,
+                clearance_savings: {
+                  pairs: 1,
+                  faster: 1,
+                  min_steps: 5,
+                  median_steps: 5,
+                  max_steps: 5,
+                },
+              },
+            },
+          },
+          applied: null,
+        }}
+        onApply={() => {}}
+        rerun={null}
+      />,
+    );
+    expect(html).toContain("Original and selected candidate on search seeds");
+    expect(html).toContain("Original and top candidate on fresh seeds");
+    expect(html).toContain("Improvement did not hold up");
+    expect(html).toContain("0.80 s faster");
+    expect(html).toContain("Both cleared in 1 / 2 trials");
+    expect(html).toContain("More occupants remaining in 1 / 2 trials");
+    expect(applyOptimizationCandidate(example, baseline, top)).toEqual(
+      top.building,
+    );
   });
   it("applies a validated independent clone and preserves current object names", () => {
     const current: BuildingScenario = structuredClone(example);

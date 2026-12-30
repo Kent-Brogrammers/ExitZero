@@ -59,6 +59,11 @@ impl std::error::Error for SimulationError {}
 
 /// Continuous reactive crowd model. Agents walk at up to 1.3 m/s and evacuate
 /// upon reaching the usable width of an available exit; this does not certify outdoors.
+///
+/// Successful recordings start with every initialized occupant at their actual
+/// position in step 0, before movement, evacuation, shelter admission or capture.
+/// This frame is retained regardless of recording stride or immediate termination,
+/// including in pursuit mode. Historical recordings may lack this evidence.
 pub fn simulate(scenario: &BuildingScenario) -> Result<SimulationResult, SimulationError> {
     simulate_with_emergencies(scenario, &[])
 }
@@ -75,6 +80,8 @@ pub fn simulate_with_emergencies(
 
 /// Observe actual physics frames before completion. Returning false cancels the
 /// run, allowing a disconnected live viewer to release the simulation worker.
+/// The first callback receives the same complete pre-movement step-zero frame
+/// retained in a successful recording.
 pub fn simulate_live(
     scenario: &BuildingScenario,
     on_frame: &mut dyn FnMut(&AnimationFrame) -> bool,

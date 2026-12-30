@@ -8,7 +8,7 @@ use crate::{
 use std::{cmp::Ordering, collections::HashMap};
 
 /// Run independent, bounded experiments through the shared simulation engine.
-/// Descriptions disclose unverified initial placement; equal seeds alone are not proof.
+/// Descriptions state whether step-zero positions matched the baseline; equal seeds alone are not proof.
 pub fn stress_test(request: &StressTestRequest) -> Result<StressTestResult, SimulationError> {
     stress_test_with(request, crate::simulation::simulate)
 }
@@ -40,23 +40,41 @@ fn stress_test_with(
         building
             .validate()
             .map_err(SimulationError::InvalidScenario)?;
-        let run = simulate(&building)?;
+        // Name the scenario: a closure can make a baseline-valid start unplaceable.
+        let run = simulate(&building).map_err(|error| match error {
+            SimulationError::InvalidScenario(message) => {
+                SimulationError::InvalidScenario(format!("{}: {message}", planned.scenario_id))
+            }
+            other => other,
+        })?;
         control::checkpoint()?;
         control::evaluation_finished();
         validate_run(&run, &building)?;
         let positions = initial_positions(&run);
         let fairness = match (&baseline_positions, &positions) {
             (Some(original), Some(modified)) if original != modified => {
+                // Modifications only add solid material, so seeded placement replays the
+                // baseline until the first occupant whose own spot became solid.
+                let mut ids: Vec<_> = original.keys().chain(modified.keys()).collect();
+                ids.sort();
+                let id = ids
+                    .into_iter()
+                    .copied()
+                    .find(|id| original.get(id) != modified.get(id))
+                    .expect("differing maps have a differing ID");
+                let at = original
+                    .get(&id)
+                    .map(|(x, y)| format!(" at ({x:.2}, {y:.2}) m"))
+                    .unwrap_or_default();
                 return Err(SimulationError::InvalidScenario(format!(
-                    "{}: initial occupant positions differ from baseline; Connor's simulator must reuse deterministic initial placement across modifications",
+                    "{}: initial occupant positions differ from baseline; occupant {id}{at} cannot start in the same place once this change is applied. Move its spawn zone or placed occupant clear of closing exits and added obstructions.",
                     planned.scenario_id
                 )));
             }
             (Some(_), Some(_)) => "Starting-position fairness verified by agent ID.",
+            // The contract allows missing or partial frames; the real engine always
+            // records step zero, so only non-engine results reach this branch.
             _ => {
-                // TODO(Connor integration): expose complete pre-movement step-zero frames,
-                // and keep placement independent of exit closures and added obstructions.
-                // The shared contract currently allows missing or partial frames.
                 "Starting-position fairness UNVERIFIED: baseline or scenario lacks a complete step-zero frame; Connor's simulator must provide complete initial positions to verify comparability."
             }
         };
@@ -958,6 +976,7 @@ mod tests {
             let message = invalid_message(error);
             assert!(message.contains("block-exit:left"));
             assert!(message.contains("initial occupant positions differ"));
+            assert!(message.contains("occupant 0 at ("));
             assert_eq!(calls, 2);
             assert_eq!(to_value(&request).unwrap(), original);
         }
@@ -1095,8 +1114,13 @@ mod tests {
                 });
                 if not_implemented {
                     assert!(matches!(result, Err(SimulationError::NotImplemented)));
-                } else {
+                } else if failing_call == 1 {
                     assert_eq!(invalid_message(result), "synthetic placement failure");
+                } else {
+                    assert_eq!(
+                        invalid_message(result),
+                        "block-exit:right: synthetic placement failure"
+                    );
                 }
                 assert_eq!(calls, failing_call);
                 assert_eq!(to_value(&request).unwrap(), original);
@@ -1197,6 +1221,33 @@ pub(crate) mod real_integration {
             count: 1,
         });
         building
+    }
+
+    /// A crowded spawn band along the north wall; both doorways lie inside it.
+    fn crowded_room() -> BuildingScenario {
+        let mut building = room();
+        building.spawn_zones[0].x = 0.0;
+        building.spawn_zones[0].y = 0.0;
+        building.spawn_zones[0].width = 12.0;
+        building.spawn_zones[0].height = 1.5;
+        building.spawn_zones[0].count = 12;
+        building
+    }
+
+    /// A one-occupant zone straddling the left doorway (north wall, x 1.0..2.2).
+    fn doorway_room() -> BuildingScenario {
+        let mut building = room();
+        building.spawn_zones[0].x = 1.0;
+        building.spawn_zones[0].y = 0.0;
+        building.spawn_zones[0].width = 1.2;
+        building.spawn_zones[0].height = 1.0;
+        building
+    }
+
+    /// A disc centred this close to the north wall (half-thickness 0.1 + radius 0.2)
+    /// overlaps the wall line, so it stands in a doorway that closing would fill.
+    fn in_north_doorway(agent: &crate::models::AgentPosition) -> bool {
+        agent.y < 0.3
     }
 
     // Independent segment-distance assertions check actual per-tick swept paths,
@@ -1720,5 +1771,66 @@ pub(crate) mod real_integration {
                 .to_string(),
             expected
         );
+    }
+
+    #[test]
+    fn real_crowded_doorways_and_abutting_obstruction_keep_baseline_starts() {
+        let mut request = stress_request(crowded_room());
+        // Shares the zone's south edge; validation rejects only overlap.
+        request.config.obstruction_candidates = vec![crate::models::Obstruction {
+            id: "abutting".into(),
+            name: None,
+            x: 4.0,
+            y: 1.5,
+            width: 4.0,
+            height: 1.0,
+        }];
+        let baseline = crate::simulation::simulate(&request.building).unwrap();
+        // Premise: seed 42 rejects doorway draws near both exits rather than accepting one.
+        assert!(
+            !baseline.frames[0].agents.iter().any(in_north_doorway),
+            "fixture premise: no baseline occupant stands in a doorway"
+        );
+        let result = audit(&request);
+        assert_eq!(result.scenarios.len(), 3);
+    }
+
+    #[test]
+    fn real_occupant_in_a_closing_doorway_reports_the_covered_start() {
+        let mut building = doorway_room();
+        building.seed = 7;
+        let baseline = crate::simulation::simulate(&building).unwrap();
+        assert!(
+            in_north_doorway(&baseline.frames[0].agents[0]),
+            "fixture premise: occupant 0 starts in the left doorway"
+        );
+        let message = stress_test(&stress_request(building))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("block-exit:left"), "{message}");
+        assert!(message.contains("initial occupant positions differ from baseline"));
+        assert!(message.contains("occupant 0 at ("), "{message}");
+        assert!(!message.contains("Connor's simulator"), "{message}");
+    }
+
+    #[test]
+    fn real_placed_occupant_in_a_closing_doorway_names_the_scenario() {
+        let mut building = room();
+        building
+            .placed_occupants
+            .push(crate::models::PlacedOccupant {
+                modifier_ids: vec![],
+                id: "doorway".into(),
+                name: None,
+                x: 1.6,
+                y: 0.2,
+            });
+        let baseline = crate::simulation::simulate(&building).unwrap();
+        assert!(in_north_doorway(&baseline.frames[0].agents[0]));
+        let message = stress_test(&stress_request(building))
+            .unwrap_err()
+            .to_string();
+        assert!(message.starts_with("block-exit:left: "), "{message}");
+        assert!(message.contains("placed occupant 'doorway'"), "{message}");
     }
 }
